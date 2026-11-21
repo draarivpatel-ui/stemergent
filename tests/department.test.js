@@ -9,6 +9,51 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createRegistry } = require('../js/department.js');
 
+test('roles reject every malformed or empty permission without coercion or partial writes', () => {
+  const registry = createRegistry();
+  for (const permissions of [
+    [], [''], [' '], ['\t\n'], [null], [undefined], [0], [false], [{}],
+    [{ toString: null }], ['view', ' '], ['view', { toString: null }], new Array(1)
+  ]) {
+    assert.doesNotThrow(() => {
+      const result = registry.addRole('Imported Role', permissions);
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(typeof result.error, 'string');
+      assert.strictEqual(registry.listRoles().length, 3);
+    });
+  }
+  const result = registry.addRole('Imported Role', [' view ', '\treview\n']);
+  assert.strictEqual(result.ok, true);
+  assert.deepStrictEqual(result.role.permissions, ['view', 'review']);
+  assert.strictEqual(registry.listRoles().length, 4);
+});
+
+test('restore skips malformed permissions and their member references while restoring valid rows', () => {
+  for (const permissions of [[{ toString: null }], [' '], ['view', null], new Array(1)]) {
+    for (const rejectedRole of [{ id: 'r4', name: 'Rejected Role' }, { id: 'r3', name: 'Viewer' }]) {
+      const registry = createRegistry();
+      assert.doesNotThrow(() => {
+        const count = registry.restore({
+          departments: [{ id: 'd1', name: 'Athletics' }],
+          roles: [
+            { ...rejectedRole, permissions },
+            { id: 'r5', name: 'Imported Observer', permissions: [' view '] }
+          ],
+          members: [
+            { id: 'm1', name: 'Fixture Member One', departmentId: 'd1', roleId: rejectedRole.id },
+            { id: 'm2', name: 'Fixture Member Two', departmentId: 'd1', roleId: 'r5' }
+          ]
+        });
+        assert.strictEqual(count, 3);
+        assert.strictEqual(registry.listRoles().length, 4);
+        assert.deepStrictEqual(registry.listRoles().find((r) => r.id === 'r5').permissions, ['view']);
+        assert.strictEqual(registry.listMembers().length, 1);
+        assert.strictEqual(registry.listMembers()[0].id, 'm2');
+      });
+    }
+  }
+});
+
 test('a fresh registry seeds three default roles and no departments', () => {
   const registry = createRegistry();
   assert.strictEqual(registry.listDepartments().length, 0);
@@ -187,4 +232,143 @@ test('snapshot and restore round trip the registry', () => {
   const fresh = createRegistry();
   assert.strictEqual(fresh.restore(null), 0);
   assert.strictEqual(fresh.restore({ departments: 'nope' }), 0);
+});
+
+test('restore reserves later role and department ids before replacing malformed ids', () => {
+  const registry = createRegistry();
+  assert.strictEqual(registry.restore({
+    departments: [{ id: 'broken-department', name: 'Band' }, { id: 'd1', name: 'Athletics' }],
+    roles: [
+      { id: 'broken-role', name: 'Custom Lead', permissions: ['view', 'approve'] },
+      { id: 'r4', name: 'Custom Observer', permissions: ['view'] }
+    ],
+    members: [
+      { id: 'm1', name: 'Casey', departmentId: 'd1', roleId: 'r4' },
+      { id: 'm2', name: 'Riley', departmentId: 'broken-department', roleId: 'broken-role' }
+    ],
+    seasons: [{ id: 's1', name: 'Fall', departmentId: 'broken-department', startDate: '2026-08-01', endDate: '2026-11-20' }]
+  }), 7);
+  const members = registry.listMembers();
+  assert.strictEqual(members[0].departmentName, 'Athletics');
+  assert.strictEqual(members[0].roleName, 'Custom Observer');
+  assert.strictEqual(members[0].roleId, 'r4');
+  assert.strictEqual(registry.can('m1', 'approve'), false);
+  assert.strictEqual(members[1].departmentName, 'Band');
+  assert.strictEqual(members[1].roleId, 'r5');
+  assert.strictEqual(registry.can('m2', 'approve'), true);
+  assert.strictEqual(registry.listSeasons()[0].departmentName, 'Band');
+  assert.deepStrictEqual(registry.listDepartments().map((row) => row.id), ['d2', 'd1']);
+});
+
+test('restore maps colliding incoming ids without changing existing member permissions', () => {
+  const registry = createRegistry();
+  registry.addDepartment('Existing');
+  registry.addRole('Existing Observer', ['view']);
+  registry.addMember('Casey', 'd1', 'r4');
+  registry.restore({
+    departments: [{ id: 'd1', name: 'Imported' }],
+    roles: [{ id: 'r4', name: 'Imported Lead', permissions: ['view', 'approve'] }],
+    members: [{ id: 'm1', name: 'Riley', departmentId: 'd1', roleId: 'r4' }],
+    seasons: [{ id: 's1', name: 'Fall', departmentId: 'd1', startDate: '2026-08-01', endDate: '2026-11-20' }]
+  });
+  const members = registry.listMembers();
+  assert.strictEqual(members[0].departmentName, 'Existing');
+  assert.strictEqual(members[0].roleName, 'Existing Observer');
+  assert.strictEqual(registry.can(members[0].id, 'approve'), false);
+  assert.strictEqual(members[1].departmentName, 'Imported');
+  assert.strictEqual(members[1].roleName, 'Imported Lead');
+  assert.strictEqual(registry.can(members[1].id, 'approve'), true);
+  assert.strictEqual(registry.listSeasons()[0].departmentName, 'Imported');
+  assert.strictEqual(new Set(members.map((row) => row.id)).size, 2);
+});
+
+test('restore never resolves rejected or unknown references through generated replacement ids', () => {
+  const registry = createRegistry();
+  const restored = registry.restore({
+    departments: [{ id: 'd1', name: '' }, { id: 'broken', name: 'Band' }],
+    roles: [{ id: 'r4', name: 'Rejected', permissions: [] }, { id: 'broken', name: 'Observer', permissions: ['view'] }],
+    members: [
+      { name: 'Rejected Department', departmentId: 'd1', roleId: 'r3' },
+      { name: 'Rejected Role', departmentId: 'broken', roleId: 'r4' },
+      { name: 'Unknown Replacement', departmentId: 'd2', roleId: 'r5' },
+      { name: 'Good', departmentId: 'broken', roleId: 'broken' }
+    ]
+  });
+  assert.strictEqual(restored, 3);
+  assert.deepStrictEqual(registry.listMembers().map((row) => row.name), ['Good']);
+  assert.strictEqual(registry.listMembers()[0].departmentName, 'Band');
+  assert.strictEqual(registry.can(registry.listMembers()[0].id, 'approve'), false);
+});
+
+test('restore binds duplicate original role ids to the first successfully validated row', () => {
+  const registry = createRegistry();
+  registry.restore({
+    departments: [{ id: 'd1', name: 'Athletics' }],
+    roles: [
+      { id: 'r4', name: 'Rejected', permissions: [] },
+      { id: 'r4', name: 'Observer', permissions: ['view'] },
+      { id: 'r4', name: 'Lead', permissions: ['view', 'approve'] }
+    ],
+    members: [{ id: 'm1', name: 'Casey', departmentId: 'd1', roleId: 'r4' }]
+  });
+  assert.strictEqual(registry.listMembers()[0].roleName, 'Observer');
+  assert.strictEqual(registry.can('m1', 'approve'), false);
+  assert.deepStrictEqual(registry.listRoles().slice(3).map((row) => row.id), ['r4', 'r5']);
+});
+
+test('restore validates incoming built in role definitions before mapping their permissions', () => {
+  for (const role of [
+    { id: 'r1', name: 'Coordinator', permissions: ['view'] },
+    { id: 'r1', name: 'Coordinator', permissions: ['view', 'view', 'view', 'view', 'view'] },
+    { id: 'r1', name: 'Viewer', permissions: ['view'] }
+  ]) {
+    const registry = createRegistry();
+    registry.restore({
+      departments: [{ id: 'd1', name: 'Athletics' }],
+      roles: [role],
+      members: [{ id: 'm1', name: 'Casey', departmentId: 'd1', roleId: 'r1' }]
+    });
+    assert.strictEqual(registry.listMembers().length, 0, 'incompatible definitions cannot grant built in permissions');
+  }
+  const registry = createRegistry();
+  registry.restore({
+    departments: [{ id: 'd1', name: 'Athletics' }],
+    roles: [{ id: 'r1', name: 'Imported Observer', permissions: ['view'] }],
+    members: [{ id: 'm1', name: 'Casey', departmentId: 'd1', roleId: 'r1' }]
+  });
+  assert.strictEqual(registry.listMembers()[0].roleName, 'Imported Observer');
+  assert.strictEqual(registry.can('m1', 'approve'), false);
+});
+
+test('season blackout dates default only when absent or undefined and reject other non arrays', () => {
+  for (const value of ['2026-02-01', null, 1, false, {}, { 0: '2026-02-01' }]) {
+    const registry = createRegistry();
+    registry.addDepartment('Athletics');
+    const result = registry.addSeason({
+      name: 'Spring', departmentId: 'd1', startDate: '2026-02-01', endDate: '2026-02-28', blackoutDates: value
+    });
+    assert.strictEqual(result.ok, false);
+    assert.match(result.error, /must be an array/);
+    assert.strictEqual(registry.listSeasons().length, 0);
+  }
+  for (const input of [{}, { blackoutDates: undefined }, { blackoutDates: [] }]) {
+    const registry = createRegistry();
+    registry.addDepartment('Athletics');
+    const result = registry.addSeason(Object.assign({
+      name: 'Spring', departmentId: 'd1', startDate: '2026-02-01', endDate: '2026-02-28'
+    }, input));
+    assert.strictEqual(result.ok, true);
+    assert.deepStrictEqual(result.season.blackoutDates, []);
+  }
+});
+
+test('restore rejects persisted non array blackouts through the same season validation', () => {
+  for (const value of ['2026-02-01', null, 1, false, {}]) {
+    const registry = createRegistry();
+    assert.strictEqual(registry.restore({
+      departments: [{ id: 'd1', name: 'Athletics' }],
+      seasons: [{ id: 's1', name: 'Spring', departmentId: 'd1', startDate: '2026-02-01', endDate: '2026-02-28', blackoutDates: value }]
+    }), 1);
+    assert.strictEqual(registry.listSeasons().length, 0);
+  }
 });

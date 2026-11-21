@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const engine = require('../js/forecast-engine.js');
 const fixtures = require('../data/fixtures.js');
+const { dashPattern } = require('./support/repository-hygiene.js');
 
 function close(actual, expected, tolerance) {
   assert.ok(
@@ -166,7 +167,7 @@ test('discussion text is deterministic and dash free', () => {
   const a = engine.buildDiscussion(engine.buildHourlyForecast(fixtures.summer.observations, { hours: 12 }));
   const b = engine.buildDiscussion(engine.buildHourlyForecast(fixtures.summer.observations, { hours: 12 }));
   assert.strictEqual(a.text, b.text);
-  assert.strictEqual(/[\u2013\u2014]/.test(a.text), false, 'no en or em dashes allowed');
+  assert.strictEqual(dashPattern.test(a.text), false, 'no en or em dashes allowed');
   assert.ok(a.text.endsWith('.'));
   assert.ok(a.headline.length > 0);
 });

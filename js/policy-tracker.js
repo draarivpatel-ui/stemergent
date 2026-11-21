@@ -91,26 +91,50 @@
     'Canceled'
   ];
 
-  var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  var DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+  var MIN_HEAT_INDEX_F = -80;
+  var MAX_HEAT_INDEX_F = 200;
 
+  /* Text field caps mirror the maxlength limits on the decision form. */
+  var MAX_ACTIVITY_CHARS = 120;
+  var MAX_NOTES_CHARS = 240;
+  var MAX_DEPARTMENT_CHARS = 80;
+
+  /* Records are JSON safe; a deep copy keeps callers off internal state. */
+  function copyOf(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  /*
+   * A real calendar day in the four digit year range. The ISO calendar
+   * probe uses setUTCFullYear because Date.UTC maps years 0 through 99 into
+   * 1900 through 1999, which used to let strings like 0000-01-01 pass as a
+   * valid date.
+   */
   function isValidDate(dateString) {
-    if (typeof dateString !== 'string' || !DATE_PATTERN.test(dateString)) {
+    if (typeof dateString !== 'string') {
       return false;
     }
-    var year = parseInt(dateString.slice(0, 4), 10);
-    var month = parseInt(dateString.slice(5, 7), 10);
-    var day = parseInt(dateString.slice(8, 10), 10);
-    if (month < 1 || month > 12 || day < 1 || day > 31) {
+    var match = DATE_PATTERN.exec(dateString);
+    if (!match) {
       return false;
     }
-    var probe = new Date(Date.UTC(year, month - 1, day));
+    var year = parseInt(match[1], 10);
+    var month = parseInt(match[2], 10);
+    var day = parseInt(match[3], 10);
+    if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return false;
+    }
+    var probe = new Date(0);
+    probe.setUTCFullYear(year, month - 1, day);
+    probe.setUTCHours(0, 0, 0, 0);
     return probe.getUTCFullYear() === year
       && probe.getUTCMonth() === month - 1
       && probe.getUTCDate() === day;
   }
 
   function tierFor(heatIndexF) {
-    if (typeof heatIndexF !== 'number' || !isFinite(heatIndexF)) {
+    if (typeof heatIndexF !== 'number' || !Number.isFinite(heatIndexF)) {
       return null;
     }
     for (var i = 0; i < TIERS.length; i++) {
@@ -118,7 +142,13 @@
         return TIERS[i];
       }
     }
-    return TIERS[TIERS.length - 1];
+    /* Every finite number is inside the open ended first or last band. */
+    return null;
+  }
+
+  function isValidReading(value) {
+    return typeof value === 'number' && Number.isFinite(value)
+      && value >= MIN_HEAT_INDEX_F && value <= MAX_HEAT_INDEX_F;
   }
 
   function tierByName(name) {
@@ -139,35 +169,50 @@
   function validateDecision(tierName, decision) {
     var tier = tierByName(tierName);
     if (!tier) {
-      return { compliant: false, message: 'Unknown tier, so the decision needs review.' };
+      return { compliant: false, message: 'Unknown tier, so the decision needs review.', reason: 'unknown tier' };
     }
     if (DECISIONS.indexOf(decision) === -1) {
-      return { compliant: false, message: 'Unknown decision type, so the entry needs review.' };
+      return { compliant: false, message: 'Unknown decision type, so the entry needs review.', reason: 'unknown decision' };
     }
     if (decision === 'Full Outdoor Activity') {
       if (tier.rank <= 1) {
-        return { compliant: true, message: 'Full outdoor activity fits the ' + tier.name + ' tier.' };
+        return { compliant: true, message: 'Full outdoor activity fits the ' + tier.name + ' tier.', reason: 'within tier' };
       }
       return {
         compliant: false,
-        message: 'Full outdoor activity is flagged at ' + tier.name + '. Shorten exposure or move indoors.'
+        message: 'Full outdoor activity is flagged at ' + tier.name + '. Shorten exposure or move indoors.',
+        reason: 'full outdoor above caution'
       };
     }
     if (decision === 'Modified Outdoor Activity') {
       if (tier.rank <= 3) {
-        return { compliant: true, message: 'Modified outdoor activity fits the ' + tier.name + ' tier.' };
+        return { compliant: true, message: 'Modified outdoor activity fits the ' + tier.name + ' tier.', reason: 'within tier' };
       }
       return {
         compliant: false,
-        message: 'Modified outdoor activity is flagged at ' + tier.name + '. Cancel or move indoors.'
+        message: 'Modified outdoor activity is flagged at ' + tier.name + '. Cancel or move indoors.',
+        reason: 'modified outdoor at extreme danger'
       };
     }
-    return { compliant: true, message: decision + ' satisfies the ' + tier.name + ' tier requirements.' };
+    return {
+      compliant: true,
+      message: decision + ' satisfies the ' + tier.name + ' tier requirements.',
+      reason: 'indoor or stopped activity'
+    };
   }
 
+  /*
+   * CSV quoting that also neutralizes formula injection. A field beginning
+   * with =, +, -, @, tab, or carriage return would be evaluated as a formula
+   * by spreadsheet software, so it is prefixed with a single quote. The
+   * prefix is visible and documented, not a silent data change.
+   */
   function csvEscape(field) {
     var s = String(field === null || field === undefined ? '' : field);
-    if (/[",\n]/.test(s)) {
+    if (/^\s*[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    if (/[",\n\r]/.test(s)) {
       return '"' + s.replace(/"/g, '""') + '"';
     }
     return s;
@@ -195,6 +240,8 @@
             date: ordered[i].date,
             from: from.name,
             to: to.name,
+            fromRank: from.rank,
+            toRank: to.rank,
             activity: ordered[i].activity,
             department: ordered[i].department
           });
@@ -203,7 +250,7 @@
     }
 
     function normalizeDecision(input) {
-      if (!input || typeof input !== 'object') {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
         throw new Error('A decision requires an object with date, activity, heatIndexF, and decision.');
       }
       if (!isValidDate(input.date)) {
@@ -212,13 +259,29 @@
       if (typeof input.activity !== 'string' || input.activity.trim().length === 0) {
         throw new Error('The activity name is required.');
       }
-      if (typeof input.heatIndexF !== 'number' || !isFinite(input.heatIndexF) || input.heatIndexF < -80 || input.heatIndexF > 200) {
-        throw new Error('The heat index reading must be a number between -80 and 200.');
+      if (input.activity.trim().length > MAX_ACTIVITY_CHARS) {
+        throw new Error('The activity name must be ' + MAX_ACTIVITY_CHARS + ' characters or fewer.');
+      }
+      if (input.department !== undefined && input.department !== null && typeof input.department !== 'string') {
+        throw new Error('The department must be a string.');
+      }
+      if (typeof input.department === 'string' && input.department.trim().length > MAX_DEPARTMENT_CHARS) {
+        throw new Error('The department name must be ' + MAX_DEPARTMENT_CHARS + ' characters or fewer.');
+      }
+      if (typeof input.notes === 'string' && input.notes.trim().length > MAX_NOTES_CHARS) {
+        throw new Error('The notes must be ' + MAX_NOTES_CHARS + ' characters or fewer.');
+      }
+      if (!isValidReading(input.heatIndexF)) {
+        throw new Error('The heat index reading must be a number between '
+          + MIN_HEAT_INDEX_F + ' and ' + MAX_HEAT_INDEX_F + ' F.');
       }
       if (DECISIONS.indexOf(input.decision) === -1) {
         throw new Error('Unknown decision type. Choose from the decision list.');
       }
       var tier = tierFor(input.heatIndexF);
+      if (!tier) {
+        throw new Error('No policy tier covers that heat index reading.');
+      }
       var verdict = validateDecision(tier.name, input.decision);
       return {
         id: 'd' + (++sequence),
@@ -228,8 +291,10 @@
         activity: input.activity.trim(),
         heatIndexF: input.heatIndexF,
         tier: tier.name,
+        tierRank: tier.rank,
         decision: input.decision,
         compliance: verdict.compliant ? 'Compliant' : 'Needs Review',
+        reason: verdict.reason,
         message: verdict.message,
         notes: typeof input.notes === 'string' ? input.notes.trim() : ''
       };
@@ -239,7 +304,7 @@
       var record = normalizeDecision(input);
       decisions.push(record);
       recomputeEscalations();
-      return record;
+      return copyOf(record);
     }
 
     function replaceDecisions(list) {
@@ -248,6 +313,7 @@
       }
       decisions = [];
       sequence = 0;
+      var skipped = 0;
       var count = 0;
       for (var i = 0; i < list.length; i++) {
         try {
@@ -255,9 +321,11 @@
           count++;
         } catch (err) {
           /* Skip malformed persisted rows instead of failing the whole load. */
+          skipped++;
         }
       }
       recomputeEscalations();
+      replaceDecisions.lastSkipped = skipped;
       return count;
     }
 
@@ -271,18 +339,25 @@
     function getSummary() {
       var flagged = decisions.filter(function (d) { return d.compliance === 'Needs Review'; }).length;
       var dates = decisions.map(function (d) { return d.date; }).sort();
+      var counts = tierCounts();
+      var highestRank = decisions.reduce(function (max, d) {
+        var tier = isValidReading(d.heatIndexF) ? tierFor(d.heatIndexF) : null;
+        return tier ? Math.max(max, tier.rank) : max;
+      }, 0);
       return {
         decisionCount: decisions.length,
-        tierCounts: tierCounts(),
+        tierCounts: counts,
         escalationCount: escalations.length,
         flaggedCount: flagged,
+        compliantCount: decisions.length - flagged,
+        highestTier: TIERS[highestRank].name,
         firstDate: dates.length ? dates[0] : null,
         lastDate: dates.length ? dates[dates.length - 1] : null
       };
     }
 
     function exportCsv() {
-      var header = 'Date,Department,Activity,Heat Index F,Tier,Decision,Status,Notes';
+      var header = 'Date,Department,Activity,Heat Index F,Tier,Decision,Status,Reason,Notes';
       var rows = decisions.map(function (d) {
         return [
           d.date,
@@ -292,6 +367,7 @@
           d.tier,
           d.decision,
           d.compliance,
+          d.reason,
           d.notes
         ].map(csvEscape).join(',');
       });
@@ -301,19 +377,102 @@
     function exportJson() {
       return JSON.stringify({
         generatedBy: 'STEMergent heat policy tracker',
-        note: 'Tier bands are modeled on National Weather Service heat risk categories.',
+        note: 'Tier bands are modeled on National Weather Service heat risk categories. They are a planning aid, not official rule text.',
+        limits: {
+          heatIndexMinF: MIN_HEAT_INDEX_F,
+          heatIndexMaxF: MAX_HEAT_INDEX_F,
+          decisions: DECISIONS.slice(),
+          tiers: TIERS.map(function (t) { return t.name; })
+        },
         summary: getSummary(),
         escalations: escalations,
         decisions: decisions
       }, null, 2);
     }
 
+    /*
+     * Independent verification of the stored season file. Recomputes tier,
+     * compliance, escalation ordering, and summary counts from the records
+     * themselves so a corrupted persisted row cannot hide in the UI.
+     * verify() checks the stored file; verify(records, escalationLog)
+     * checks a supplied record set, which is how corruption probes run.
+     */
+    function verify(records, escalationLog) {
+      var recs = Array.isArray(records) ? records : decisions;
+      var esc = Array.isArray(escalationLog) ? escalationLog : escalations;
+      var checks = [];
+      function check(name, passed, detail) {
+        checks.push({ name: name, passed: !!passed, detail: String(detail) });
+      }
+
+      var tiersConsistent = recs.every(function (d) {
+        var tier = isValidReading(d.heatIndexF) ? tierFor(d.heatIndexF) : null;
+        return Number.isInteger(d.tierRank) && d.tierRank >= 0 && d.tierRank < TIERS.length
+          && tier && tier.name === d.tier && tier.rank === d.tierRank;
+      });
+      check('Every record tier matches its reading', tiersConsistent,
+        recs.length + ' records checked against tier bands');
+
+      var verdictsConsistent = recs.every(function (d) {
+        if (DECISIONS.indexOf(d.decision) === -1) { return false; }
+        var verdict = validateDecision(d.tier, d.decision);
+        return (verdict.compliant ? 'Compliant' : 'Needs Review') === d.compliance
+          && verdict.reason === d.reason
+          && verdict.message === d.message;
+      });
+      check('Every compliance verdict recomputes', verdictsConsistent,
+        verdictsConsistent ? 'all verdicts agree with the rules' : 'a verdict disagrees with the rules');
+
+      var idsUnique = new Set(recs.map(function (d) { return d.id; })).size === recs.length;
+      check('Decision ids are unique', idsUnique, recs.length + ' ids');
+
+      var datesValid = recs.every(function (d) { return isValidDate(d.date); });
+      check('Every date is a real calendar day', datesValid,
+        datesValid ? 'all dates pass the four digit year probe' : 'an invalid date is stored');
+
+      var ordered = recs.slice().sort(function (a, b) {
+        if (a.date !== b.date) { return a.date < b.date ? -1 : 1; }
+        return a.sequence - b.sequence;
+      });
+      var jumps = [];
+      for (var i = 1; i < ordered.length; i++) {
+        var from = tierByName(ordered[i - 1].tier);
+        var to = tierByName(ordered[i].tier);
+        if (from && to && to.rank > from.rank) {
+          jumps.push(ordered[i].date + ':' + from.name + '>' + to.name);
+        }
+      }
+      var escalationsConsistent = jumps.length === esc.length
+        && jumps.every(function (j, idx) {
+          var e = esc[idx];
+          return j === e.date + ':' + e.from + '>' + e.to;
+        });
+      check('Escalation history matches date ordered jumps', escalationsConsistent,
+        jumps.length + ' jumps found, ' + esc.length + ' recorded');
+
+      var summary = getSummary();
+      var flaggedInList = recs.filter(function (d) { return d.compliance === 'Needs Review'; }).length;
+      check('Summary counts match records', summary.decisionCount === recs.length
+        && summary.flaggedCount === flaggedInList,
+        summary.decisionCount + ' decisions, ' + summary.flaggedCount + ' flagged');
+
+      return {
+        checks: checks,
+        checkCount: checks.length,
+        passCount: checks.filter(function (c) { return c.passed; }).length,
+        allPassed: checks.every(function (c) { return c.passed; }),
+        decisionCount: recs.length,
+        escalationCount: esc.length
+      };
+    }
+
     return {
       addDecision: addDecision,
       replaceDecisions: replaceDecisions,
-      getDecisions: function () { return decisions.slice(); },
-      getEscalations: function () { return escalations.slice(); },
+      getDecisions: function () { return decisions.map(copyOf); },
+      getEscalations: function () { return escalations.map(copyOf); },
       getSummary: getSummary,
+      verify: verify,
       exportCsv: exportCsv,
       exportJson: exportJson
     };
@@ -322,17 +481,23 @@
   return {
     createTracker: createTracker,
     tierFor: tierFor,
+    isValidDate: isValidDate,
     validateDecision: validateDecision,
-    listTiers: function () { return TIERS.map(function (t) {
-      return {
-        name: t.name,
-        min: t.min === -Infinity ? null : t.min,
-        max: t.max === Infinity ? null : t.max,
-        rank: t.rank,
-        colorKey: t.colorKey,
-        requiredActions: t.requiredActions.slice()
-      };
-    }); },
+    csvEscape: csvEscape,
+    MIN_HEAT_INDEX_F: MIN_HEAT_INDEX_F,
+    MAX_HEAT_INDEX_F: MAX_HEAT_INDEX_F,
+    listTiers: function () {
+      return TIERS.map(function (t) {
+        return {
+          name: t.name,
+          min: t.min === -Infinity ? null : t.min,
+          max: t.max === Infinity ? null : t.max,
+          rank: t.rank,
+          colorKey: t.colorKey,
+          requiredActions: t.requiredActions.slice()
+        };
+      });
+    },
     listDecisions: function () { return DECISIONS.slice(); }
   };
 });

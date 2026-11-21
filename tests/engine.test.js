@@ -51,3 +51,59 @@ test('engine pipeline: winter forecast keeps heat index null and computes wind c
   const discussion = engine.buildDiscussion(forecast);
   assert.match(discussion.headline, /Cold|Bitter/i);
 });
+
+test('engine pipeline: both fixtures pass the engine observation validator and every diagnostic', () => {
+  ['summer', 'winter'].forEach((key) => {
+    const observations = fixtures[key].observations;
+    const validation = engine.validateObservations(observations);
+    assert.equal(validation.ok, true, key + ': ' + validation.error);
+    assert.equal(validation.observationCount, 30);
+    for (const hours of [6, 12, 24, 48, 72]) {
+      const forecast = engine.buildHourlyForecast(observations, { hours });
+      assert.ok(forecast, key + ' ' + hours);
+      assert.equal(forecast.diagnostics.allPassed, true,
+        key + ' ' + hours + ': ' + JSON.stringify(forecast.diagnostics.checks.filter((c) => !c.passed)));
+      assert.equal(forecast.diagnostics.passCount, 13);
+    }
+  });
+});
+
+test('engine pipeline: the forecast peak can be logged directly as a policy decision', () => {
+  const forecast = engine.buildHourlyForecast(fixtures.summer.observations, { hours: 12 });
+  const peakHi = forecast.hours
+    .map((h) => h.heatIndexF)
+    .filter((v) => v !== null)
+    .reduce((a, b) => Math.max(a, b), -Infinity);
+  const tracker = policy.createTracker();
+  const record = tracker.addDecision({
+    date: '2026-06-02',
+    activity: 'Peak Reading Check',
+    heatIndexF: peakHi,
+    decision: 'Moved Indoors'
+  });
+  assert.equal(record.tier, policy.tierFor(peakHi).name);
+  assert.equal(record.compliance, 'Compliant');
+  assert.equal(record.tierRank, policy.tierFor(peakHi).rank);
+  assert.equal(tracker.verify().allPassed, true);
+});
+
+test('engine pipeline: discussion headlines name the actual window, not a fixed afternoon', () => {
+  ['summer', 'winter'].forEach((key) => {
+    const forecast = engine.buildHourlyForecast(fixtures[key].observations, { hours: 12 });
+    const discussion = engine.buildDiscussion(forecast);
+    assert.match(discussion.headline, new RegExp(discussion.windowLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.equal(discussion.text.startsWith(discussion.headline), true);
+    assert.ok(discussion.sentences.length >= 4);
+  });
+});
+
+test('engine pipeline: forecast refusal is explained rather than silent', () => {
+  const broken = fixtures.summer.observations.slice(0, 5).concat([
+    Object.assign({}, fixtures.summer.observations[5], { temperatureF: NaN })
+  ]);
+  const reason = engine.explainForecastRequest(broken, { hours: 12 });
+  assert.equal(reason.ok, false);
+  assert.equal(reason.index, 5);
+  assert.match(reason.error, /temperature must be a finite number/);
+  assert.equal(engine.buildHourlyForecast(broken, { hours: 12 }), null);
+});

@@ -25,6 +25,8 @@ The module (js/department.js) manages three things and nothing else:
 3. **Season calendars.** A named date range per department (for example, a fall season from
    August 3 to November 20) with optional blackout dates on which the calendar counts as
    inactive. A department may not hold two overlapping calendars; different departments may.
+   Blackout dates must be real calendar days inside the season range, and are deduplicated and
+   sorted. Years below 1000 are rejected.
 
 ## Module boundary
 
@@ -69,7 +71,7 @@ All functions return plain data. Mutating calls return { ok: true, ... } or
 | addSeason({ name, departmentId, startDate, endDate, blackoutDates }) | Create a calendar; validates real dates, ordering, department existence, and per department overlap. |
 | listSeasons(departmentId) | Calendars sorted by start date with department names. |
 | isDateActive(seasonId, date) | True inside the range and not a blackout date; false for anything unrecognized. |
-| snapshot() / restore(data) | Plain data round trip for persistence; restore skips malformed rows. |
+| snapshot() / restore(data) | Plain data round trip for persistence; restore skips malformed rows, retains well formed ids, and assigns fresh unique ids for colliding or malformed ones. |
 
 ## What it does not do
 

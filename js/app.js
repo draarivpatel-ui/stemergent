@@ -2,11 +2,10 @@
  * STEMergent app layer.
  *
  * Wires the three modules into the page: the forecast engine renders the
- * outlook and discussion, the policy tracker logs and validates decisions,
- * and the department registry manages departments, roles, and season
- * calendars. This file is the only place the modules meet; neither module
- * imports another. Decisions, departments, and calendars persist to local
- * storage in this browser.
+ * outlook, discussion, and analytical checks; the policy tracker logs and
+ * validates decisions; the department registry manages departments, roles,
+ * and season calendars. This file is the only place the modules meet.
+ * Decisions, departments, and calendars persist to local storage here.
  */
 (function () {
   'use strict';
@@ -24,6 +23,7 @@
 
   var state = {
     fixtureKey: 'summer',
+    forecastHours: 12,
     forecast: null,
     discussion: null,
     tracker: policy.createTracker(),
@@ -43,23 +43,29 @@
     if (attrs) {
       Object.keys(attrs).forEach(function (key) {
         var value = attrs[key];
+        if (value === null || value === undefined) {
+          return;
+        }
         if (key === 'class') {
           node.className = value;
         } else if (key === 'text') {
-          node.textContent = value;
+          node.textContent = String(value);
         } else if (key === 'style') {
-          node.setAttribute('style', value);
+          /* Inline style attributes are blocked by the CSP, so callers set
+             node.style properties directly after creation instead. */
+          throw new Error('h() refuses inline style attributes; use node.style');
         } else if (key.slice(0, 2) === 'on') {
           node.addEventListener(key.slice(2), value);
         } else {
-          node.setAttribute(key, value);
+          node.setAttribute(key, String(value));
         }
       });
     }
     (children || []).forEach(function (child) {
-      if (child) {
-        node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+      if (child === null || child === undefined) {
+        return;
       }
+      node.appendChild(typeof child === 'string' ? document.createTextNode(String(child)) : child);
     });
     return node;
   }
@@ -90,11 +96,20 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
+  /*
+   * Color scale from 10 F to 115 F. Non finite input returns a neutral
+   * swatch instead of hsl(NaN, ...), and out of range values are reported
+   * through the ribbon note rather than silently clamped.
+   */
   function tempColor(tempF) {
+    if (typeof tempF !== 'number' || !Number.isFinite(tempF)) {
+      return 'hsl(210, 12%, 32%)';
+    }
     var clamped = Math.max(10, Math.min(115, tempF));
     var frac = (clamped - 10) / 105;
-    var hue = 210 - 190 * frac;
-    return 'hsl(' + hue.toFixed(1) + ', 62%, 52%)';
+    var hue = 208 - 190 * frac;
+    var light = 42 + 12 * Math.abs(frac - 0.5);
+    return 'hsl(' + hue.toFixed(1) + ', 68%, ' + light.toFixed(1) + '%)';
   }
 
   function tierChip(tierName, colorKey) {
@@ -122,6 +137,7 @@
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
         fixtureKey: state.fixtureKey,
+        forecastHours: state.forecastHours,
         decisions: state.tracker.getDecisions(),
         department: state.registry.snapshot()
       }));
@@ -137,11 +153,14 @@
     } catch (err) {
       saved = null;
     }
-    if (!saved) {
+    if (!saved || typeof saved !== 'object') {
       return;
     }
     if (saved.fixtureKey === 'winter' || saved.fixtureKey === 'summer') {
       state.fixtureKey = saved.fixtureKey;
+    }
+    if ([6, 12, 24, 48].indexOf(saved.forecastHours) !== -1) {
+      state.forecastHours = saved.forecastHours;
     }
     if (Array.isArray(saved.decisions)) {
       state.tracker.replaceDecisions(saved.decisions);
@@ -206,91 +225,166 @@
 
   function getSelectedFixture() {
     var checked = document.querySelector('input[name="fixture"]:checked');
-    return checked ? checked.value : 'summer';
+    return checked && (checked.value === 'summer' || checked.value === 'winter')
+      ? checked.value : 'summer';
+  }
+
+  function readForecastHours() {
+    var node = $('forecast-hours');
+    var value = parseInt(node && node.value, 10);
+    return [6, 12, 24, 48].indexOf(value) !== -1 ? value : 12;
   }
 
   function forecastPeakHeatIndex(hours) {
-    var values = hours
+    var values = (hours || [])
       .map(function (h2) { return h2.heatIndexF; })
-      .filter(function (v) { return v !== null; });
-    return values.length ? values.reduce(function (a, b) { return Math.max(a, b); }) : null;
+      .filter(function (v) { return typeof v === 'number' && Number.isFinite(v); });
+    return values.length ? Math.max.apply(null, values) : null;
   }
 
   function forecastLowestWindChill(hours) {
-    var values = hours
+    var values = (hours || [])
       .map(function (h2) { return h2.windChillF; })
-      .filter(function (v) { return v !== null; });
-    return values.length ? values.reduce(function (a, b) { return Math.min(a, b); }) : null;
+      .filter(function (v) { return typeof v === 'number' && Number.isFinite(v); });
+    return values.length ? Math.min.apply(null, values) : null;
+  }
+
+  function renderCheckList(listId, badgeId, report) {
+    var list = $(listId);
+    var badge = $(badgeId);
+    list.textContent = '';
+    if (!report) {
+      badge.textContent = 'No data';
+      badge.className = 'check-badge';
+      list.appendChild(h('li', { text: 'No verification report is available yet.' }));
+      return;
+    }
+    badge.textContent = report.passCount + ' / ' + report.checkCount + ' passed';
+    badge.className = 'check-badge ' + (report.allPassed ? 'pass' : 'fail');
+    report.checks.forEach(function (entry) {
+      list.appendChild(h('li', { class: entry.passed ? '' : 'fail' }, [
+        h('span', null, [
+          h('span', { class: 'check-name', text: entry.name }),
+          h('span', { class: 'check-detail', text: entry.detail })
+        ])
+      ]));
+    });
+  }
+
+  function renderDiagnostics(forecast, fixture, observationCount) {
+    var report = forecast.diagnostics;
+    renderCheckList('diagnostics-list', 'diagnostics-badge', report);
+    var meta = $('diagnostics-meta');
+    meta.textContent = '';
+    var rows = [
+      ['Observations in fixture', String(observationCount)],
+      ['Hours computed', String(report.hoursProduced)],
+      ['Anchor time', report.anchorTime],
+      ['Anchor UTC offset', report.anchorUtcOffset],
+      ['Anchor temperature', report.anchorTemperatureF + ' F'],
+      ['Anchor wind', report.anchorWindMph + ' mph'],
+      ['Humidity saturation clamps', String(report.humidityClampCount)],
+      ['Heat index below air temperature', String(report.heatIndexBelowAirTemperatureCount)]
+    ];
+    rows.forEach(function (pair) {
+      meta.appendChild(h('div', null, [
+        h('dt', { text: pair[0] }),
+        h('dd', { text: pair[1] })
+      ]));
+    });
   }
 
   function renderForecast() {
     var fixture = fixtures[state.fixtureKey];
     var observations = fixture.observations;
-    state.forecast = engine.buildHourlyForecast(observations, { hours: 12 });
+    var request = engine.explainForecastRequest(observations, { hours: state.forecastHours });
+    if (!request.ok) {
+      showFormError('forecast-error', 'Forecast refused: ' + request.error);
+      $('forecast-results').hidden = true;
+      state.forecast = null;
+      state.discussion = null;
+      announce('Forecast refused. ' + request.error);
+      return;
+    }
+    clearFormError('forecast-error');
+
+    state.forecast = engine.buildHourlyForecast(observations, { hours: state.forecastHours });
     state.discussion = engine.buildDiscussion(state.forecast);
     var hours = state.forecast.hours;
     var anchor = state.forecast.anchor;
+    var count = hours.length;
+    var includeDates = hours.some(function (hour) { return hour.time.slice(0, 10) !== anchor.time.slice(0, 10); });
+    function label(time) { return engine.timeLabel(time, includeDates); }
 
-    var peak = hours.reduce(function (a, b) { return b.temperatureF > a.temperatureF ? b : a; });
+    var peak = hours.reduce(function (a, b) { return b.temperatureF > a.temperatureF ? b : a; }, hours[0]);
+    var coldest = hours.reduce(function (a, b) { return b.temperatureF < a.temperatureF ? b : a; }, hours[0]);
     var peakHi = forecastPeakHeatIndex(hours);
     var minWc = forecastLowestWindChill(hours);
     var peakHiHour = peakHi === null ? null : hours.filter(function (h2) { return h2.heatIndexF === peakHi; })[0];
     var minWcHour = minWc === null ? null : hours.filter(function (h2) { return h2.windChillF === minWc; })[0];
 
-    $('stat-peak-temp').textContent = Math.round(peak.temperatureF) + '\u00B0F';
-    $('stat-peak-temp-sub').textContent = 'around ' + engine.hourLabel(peak.time);
+    $('stat-peak-temp').textContent = Math.round(peak.temperatureF) + '°F';
+    $('stat-peak-temp-sub').textContent = 'around ' + label(peak.time);
 
-    $('stat-peak-hi').textContent = peakHi === null ? 'None' : Math.round(peakHi) + '\u00B0F';
+    $('stat-peak-hi').textContent = peakHi === null ? 'Not defined' : Math.round(peakHi) + '°F';
     $('stat-peak-hi-sub').textContent = peakHi === null
-      ? 'not reached in this window'
-      : 'around ' + engine.hourLabel(peakHiHour.time);
+      ? 'No hour reaches 80 F in this window'
+      : 'around ' + label(peakHiHour.time);
 
-    $('stat-min-wc').textContent = minWc === null ? 'None' : Math.round(minWc) + '\u00B0F';
+    $('stat-min-wc').textContent = minWc === null ? 'Not defined' : Math.round(minWc) + '°F';
     $('stat-min-wc-sub').textContent = minWc === null
-      ? 'not reached in this window'
-      : 'around ' + engine.hourLabel(minWcHour.time);
+      ? 'No hour meets the 50 F and 3 mph limit'
+      : 'around ' + label(minWcHour.time);
 
     $('stat-sky').textContent = engine.cloudCategory(anchor.cloudCoverPercent);
     $('stat-sky-sub').textContent = anchor.cloudCoverPercent + ' percent cover at the anchor';
+    $('provenance-value').textContent = fixture.label;
 
     var ribbon = $('heat-ribbon');
     var scale = $('ribbon-scale');
     ribbon.textContent = '';
     scale.textContent = '';
     hours.forEach(function (hour, index) {
-      ribbon.appendChild(h('div', {
+      var timeText = label(hour.time);
+      var cell = h('div', {
         class: 'ribbon-cell',
-        style: 'background:' + tempColor(hour.temperatureF) + ';animation-delay:' + (index * 35) + 'ms',
-        title: engine.hourLabel(hour.time) + ', ' + hour.temperatureF + '\u00B0F'
-      }));
-      scale.appendChild(h('span', { text: engine.hourLabel(hour.time) }));
+        title: timeText + ', ' + hour.temperatureF + '°F'
+      });
+      /* CSSOM property assignment stays inside the CSP; a style attribute would not. */
+      cell.style.background = tempColor(hour.temperatureF);
+      cell.style.animationDelay = (index * 30) + 'ms';
+      ribbon.appendChild(cell);
+      scale.appendChild(h('span', { text: engine.hourLabel(hour.time), title: timeText }));
     });
 
-    var coldest = hours.reduce(function (a, b) { return b.temperatureF < a.temperatureF ? b : a; });
-    $('ribbon-note').textContent = 'Ribbon of 12 forecast hours from ' + engine.hourLabel(hours[0].time)
-      + ' to ' + engine.hourLabel(hours[hours.length - 1].time) + '. Temperatures range from '
-      + Math.round(coldest.temperatureF) + ' to ' + Math.round(peak.temperatureF) + ' degrees Fahrenheit.';
+    var ribbonText = 'Ribbon of ' + count + ' forecast hours from '
+      + label(hours[0].time) + ' to ' + label(hours[count - 1].time)
+      + '. Temperatures range from ' + Math.round(coldest.temperatureF) + ' to '
+      + Math.round(peak.temperatureF) + ' degrees Fahrenheit. The hourly table below carries the exact values.';
+    $('ribbon-note').textContent = ribbonText;
+    $('ribbon-note-visible').textContent = ribbonText;
 
     var body = $('forecast-table-body');
     body.textContent = '';
     hours.forEach(function (hour) {
       body.appendChild(h('tr', null, [
-        h('td', { text: engine.hourLabel(hour.time) }),
-        h('td', { class: 'num', text: hour.temperatureF + '\u00B0' }),
-        h('td', { class: 'num', text: hour.dewPointF + '\u00B0' }),
+        h('td', { text: label(hour.time) }),
+        h('td', { class: 'num', text: hour.temperatureF + '°' }),
+        h('td', { class: 'num', text: hour.dewPointF + '°' }),
         h('td', { class: 'num', text: hour.windSpeedMph + ' mph' + (hour.windDirection ? ' ' + hour.windDirection : '') }),
         h('td', { class: 'num', text: hour.cloudCoverPercent + '%' }),
-        h('td', { class: 'num', text: hour.relativeHumidity + '%' }),
+        h('td', { class: 'num', text: hour.relativeHumidity === null ? 'Not defined' : hour.relativeHumidity + '%' }),
         hour.heatIndexF === null
-          ? h('td', { class: 'num none', text: 'None' })
-          : h('td', { class: 'num', text: hour.heatIndexF + '\u00B0' }),
+          ? h('td', { class: 'num none', text: 'Not defined' })
+          : h('td', { class: 'num', text: hour.heatIndexF + '°' }),
         hour.windChillF === null
-          ? h('td', { class: 'num none', text: 'None' })
-          : h('td', { class: 'num', text: hour.windChillF + '\u00B0' })
+          ? h('td', { class: 'num none', text: 'Not defined' })
+          : h('td', { class: 'num', text: hour.windChillF + '°' })
       ]));
     });
-    $('forecast-caption').textContent = fixture.label + ' fixture, 12 forecast hours from an anchor at '
-      + engine.hourLabel(anchor.time) + '. Synthetic data.';
+    $('forecast-caption').textContent = fixture.label + ' fixture, ' + count
+      + ' forecast hours from an anchor at ' + label(anchor.time)
+      + ', UTC offset ' + state.forecast.diagnostics.anchorUtcOffset + '. Synthetic data.';
 
     $('discussion-headline').textContent = state.discussion.headline;
     var sentences = $('discussion-sentences');
@@ -299,17 +393,20 @@
       sentences.appendChild(h('p', { text: sentence }));
     });
     $('forecast-method').textContent = 'Method: ' + state.forecast.method
-      + ', computed locally from the labeled synthetic fixture.';
+      + '. Computed locally from a labeled synthetic fixture. No live data is used.';
 
     $('forecast-meta').textContent = fixture.label + ', ' + observations.length
-      + ' observations, anchor at ' + engine.hourLabel(anchor.time) + '.';
+      + ' observations, ' + count + ' hour window, anchor at ' + label(anchor.time) + '.';
 
+    renderDiagnostics(state.forecast, fixture, observations.length);
     $('forecast-results').hidden = false;
-    announce('Forecast ready for ' + fixture.label + '.');
+    announce('Forecast ready for ' + fixture.label + ', ' + count + ' hours, '
+      + state.forecast.diagnostics.passCount + ' of ' + state.forecast.diagnostics.checkCount + ' checks passed.');
   }
 
   function runForecast() {
     state.fixtureKey = getSelectedFixture();
+    state.forecastHours = readForecastHours();
     saveState();
     renderForecast();
   }
@@ -318,10 +415,11 @@
     var radios = document.querySelectorAll('input[name="fixture"]');
     radios.forEach(function (radio) {
       radio.addEventListener('change', runForecast);
-      if (radio.value === state.fixtureKey) {
-        radio.checked = true;
-      }
+      radio.checked = radio.value === state.fixtureKey;
     });
+    var hoursSelect = $('forecast-hours');
+    hoursSelect.value = String(state.forecastHours);
+    hoursSelect.addEventListener('change', runForecast);
     $('run-forecast').addEventListener('click', runForecast);
     renderForecast();
   }
@@ -336,11 +434,15 @@
     policy.listTiers().forEach(function (tier) {
       var range = tier.min === null
         ? 'Below ' + tier.max
-        : (tier.max === null ? tier.min + ' and above' : tier.min + ' up to ' + tier.max);
+        : (tier.max === null ? tier.min + ' and above' : tier.min + ' to under ' + tier.max);
+      var actions = h('ul', { class: 'tier-actions' });
+      tier.requiredActions.forEach(function (action) {
+        actions.appendChild(h('li', { text: action }));
+      });
       list.appendChild(h('li', null, [
         tierChip(tier.name, tier.colorKey),
         h('span', { class: 'tier-range', text: 'Heat index ' + range + ' F' }),
-        h('span', { class: 'tier-actions', text: tier.requiredActions[0] + '. Total actions: ' + tier.requiredActions.length + '.' })
+        actions
       ]));
     });
   }
@@ -359,7 +461,8 @@
     body.hidden = false;
     body.textContent = '';
 
-    var actions = policy.listTiers().filter(function (t) { return t.name === record.tier; })[0].requiredActions;
+    var tier = policy.listTiers().filter(function (t) { return t.name === record.tier; })[0];
+    var actions = tier ? tier.requiredActions : [];
     var actionList = h('ul', { class: 'required-list' });
     actions.forEach(function (action) {
       actionList.appendChild(h('li', { text: action }));
@@ -367,11 +470,11 @@
 
     body.appendChild(h('div', { class: 'verdict-body' }, [
       h('p', { class: 'record-line' }, [
-        document.createTextNode(record.date + ' | ' + record.activity + ' | heat index ' + record.heatIndexF + '\u00B0F | '),
+        document.createTextNode(record.date + ' | ' + record.activity + ' | heat index ' + record.heatIndexF + '°F | '),
         tierChip(record.tier, colorKeyFor(record.tier))
       ]),
       h('p', { class: 'verdict-line' + (record.compliance === 'Needs Review' ? ' flag' : ''), text: record.message }),
-      h('p', { class: 'record-line', text: 'Required actions at this tier:' }),
+      h('p', { class: 'record-line', text: 'Rule reason: ' + record.reason + '. Required actions at this tier:' }),
       actionList,
       h('p', { class: 'record-line', text: 'Status recorded as ' + record.compliance + '. ' + (record.notes ? 'Notes: ' + record.notes + '.' : '') })
     ]));
@@ -387,7 +490,7 @@
         h('td', { text: record.date }),
         h('td', { text: record.department }),
         h('td', { text: record.activity }),
-        h('td', { class: 'num', text: record.heatIndexF + '\u00B0' }),
+        h('td', { class: 'num', text: record.heatIndexF + '°' }),
         h('td', null, [tierChip(record.tier, colorKeyFor(record.tier))]),
         h('td', { text: record.decision }),
         h('td', { text: record.compliance }),
@@ -401,7 +504,7 @@
     list.textContent = '';
     var escalations = state.tracker.getEscalations();
     if (!escalations.length) {
-      list.appendChild(h('li', { text: 'No escalations recorded yet. When conditions climb a tier between decisions, the jump is recorded here.' }));
+      list.appendChild(h('li', { class: 'calm', text: 'No escalations recorded yet. When conditions climb a tier between decisions, the jump is recorded here.' }));
       return;
     }
     escalations.forEach(function (escalation) {
@@ -418,19 +521,24 @@
     $('stat-flagged').textContent = String(summary.flaggedCount);
     $('stat-escalations').textContent = String(summary.escalationCount);
     $('stat-span').textContent = summary.firstDate
-      ? 'From ' + summary.firstDate + ' to ' + summary.lastDate
+      ? 'From ' + summary.firstDate + ' to ' + summary.lastDate + ', highest tier ' + summary.highestTier
       : 'Across the season';
+    renderCheckList('policy-verify-list', 'policy-verify-badge', state.tracker.verify());
   }
 
   function refreshDepartmentSelects() {
     var departments = state.registry.listDepartments();
 
     var decisionSelect = $('decision-department');
+    var previous = decisionSelect.value;
     decisionSelect.textContent = '';
     decisionSelect.appendChild(h('option', { value: 'Unassigned', text: 'Unassigned' }));
     departments.forEach(function (department) {
       decisionSelect.appendChild(h('option', { value: department.name, text: department.name }));
     });
+    if (previous && Array.prototype.some.call(decisionSelect.children || [], function (o) { return o.value === previous; })) {
+      decisionSelect.value = previous;
+    }
 
     [['member-department', 'Add a department first'], ['season-department', 'Add a department first']]
       .forEach(function (pair) {
@@ -444,6 +552,14 @@
           });
         }
       });
+  }
+
+  function showFeedbackError(message) {
+    $('feedback-empty').hidden = true;
+    var body = $('feedback-body');
+    body.hidden = false;
+    body.textContent = '';
+    body.appendChild(h('p', { class: 'verdict-line flag', text: message }));
   }
 
   function setupPolicy() {
@@ -467,12 +583,12 @@
         }
         heatIndexF = forecastPeakHeatIndex(state.forecast.hours);
         if (heatIndexF === null) {
-          showFeedbackError('The current forecast window never reaches a heat index. Enter a reading instead.');
+          showFeedbackError('The current forecast window never defines a heat index. Enter a reading instead.');
           return;
         }
       } else {
-        heatIndexF = parseFloat($('decision-hi').value, 10);
-        if (!isFinite(heatIndexF)) {
+        heatIndexF = parseFloat($('decision-hi').value);
+        if (!Number.isFinite(heatIndexF)) {
           showFeedbackError('Enter a heat index reading, or check the forecast peak box.');
           return;
         }
@@ -500,14 +616,6 @@
       }
     });
 
-    function showFeedbackError(message) {
-      $('feedback-empty').hidden = true;
-      var body = $('feedback-body');
-      body.hidden = false;
-      body.textContent = '';
-      body.appendChild(h('p', { class: 'verdict-line flag', text: message }));
-    }
-
     $('export-csv').addEventListener('click', function () {
       downloadFile('stemergent-heat-policy-summary.csv', state.tracker.exportCsv(), 'text/csv');
       announce('CSV summary downloaded.');
@@ -530,10 +638,22 @@
       }
       state.tracker = policy.createTracker();
       state.registry = departmentModule.createRegistry();
+      state.fixtureKey = 'summer';
+      state.forecastHours = 12;
+      document.querySelectorAll('input[name="fixture"]').forEach(function (radio) {
+        radio.checked = radio.value === 'summer';
+      });
+      $('forecast-hours').value = '12';
+      $('use-forecast-peak').checked = false;
+      $('decision-hi').disabled = false;
+      renderForecast();
       renderDecisionTable();
       renderEscalations();
       renderPolicyStats();
       renderDepartments();
+      renderMembers();
+      renderSeasons();
+      renderRoleOptions();
       refreshDepartmentSelects();
       $('feedback-empty').hidden = false;
       $('feedback-body').hidden = true;
@@ -688,4 +808,12 @@
   setupPolicy();
   setupDepartments();
   $('decision-date').value = todayLocal();
+
+  /* A read only inspection hook used by the DOM wiring tests. */
+  window.StemergentApp = {
+    getState: function () { return state; },
+    runForecast: runForecast,
+    activateTab: activateTab,
+    renderPolicyStats: renderPolicyStats
+  };
 })();

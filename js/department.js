@@ -26,19 +26,30 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  var DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+  /*
+   * A real calendar day in the four digit year range. setUTCFullYear is used
+   * because Date.UTC maps years 0 through 99 into 1900 through 1999, which
+   * would otherwise let a string like 0000-01-01 pass as a valid date.
+   */
   function isValidDate(dateString) {
-    if (typeof dateString !== 'string' || !DATE_PATTERN.test(dateString)) {
+    if (typeof dateString !== 'string') {
       return false;
     }
-    var year = parseInt(dateString.slice(0, 4), 10);
-    var month = parseInt(dateString.slice(5, 7), 10);
-    var day = parseInt(dateString.slice(8, 10), 10);
-    if (month < 1 || month > 12 || day < 1 || day > 31) {
+    var match = DATE_PATTERN.exec(dateString);
+    if (!match) {
       return false;
     }
-    var probe = new Date(Date.UTC(year, month - 1, day));
+    var year = parseInt(match[1], 10);
+    var month = parseInt(match[2], 10);
+    var day = parseInt(match[3], 10);
+    if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return false;
+    }
+    var probe = new Date(0);
+    probe.setUTCFullYear(year, month - 1, day);
+    probe.setUTCHours(0, 0, 0, 0);
     return probe.getUTCFullYear() === year
       && probe.getUTCMonth() === month - 1
       && probe.getUTCDate() === day;
@@ -101,6 +112,30 @@
       return { ok: false, error: message };
     }
 
+    /* Registry records are JSON safe; a copy keeps callers off internal state. */
+    function copyOf(value) {
+      return JSON.parse(JSON.stringify(value));
+    }
+
+    function normalizePermissions(permissions) {
+      if (!Array.isArray(permissions) || permissions.length === 0) {
+        return fail('A role needs at least one permission.');
+      }
+      var normalized = [];
+      for (var p = 0; p < permissions.length; p++) {
+        if (typeof permissions[p] !== 'string') {
+          return fail('Every permission must be a non-empty string.');
+        }
+        var permission = permissions[p].trim();
+        if (permission.length === 0) {
+          return fail('Every permission must be a non-empty string.');
+        }
+        normalized.push(permission);
+      }
+      return normalized.length ? { ok: true, permissions: normalized }
+        : fail('A role needs at least one permission.');
+    }
+
     function addDepartment(name, description) {
       if (typeof name !== 'string' || name.trim().length === 0) {
         return fail('A department needs a name.');
@@ -117,7 +152,7 @@
         description: typeof description === 'string' ? description.trim() : ''
       };
       departments.push(department);
-      return { ok: true, department: department };
+      return { ok: true, department: copyOf(department) };
     }
 
     function listDepartments() {
@@ -137,16 +172,15 @@
           return fail('A role named ' + clean + ' already exists.');
         }
       }
-      if (!Array.isArray(permissions) || permissions.length === 0) {
-        return fail('A role needs at least one permission.');
-      }
+      var normalized = normalizePermissions(permissions);
+      if (!normalized.ok) { return normalized; }
       var role = {
         id: nextId('r', idNumbers(roles)),
         name: clean,
-        permissions: permissions.map(function (p) { return String(p).trim(); }).filter(Boolean)
+        permissions: normalized.permissions
       };
       roles.push(role);
-      return { ok: true, role: role };
+      return { ok: true, role: copyOf(role) };
     }
 
     function listRoles() {
@@ -172,7 +206,7 @@
         roleId: roleId
       };
       members.push(member);
-      return { ok: true, member: member };
+      return { ok: true, member: copyOf(member) };
     }
 
     function assignRole(memberId, roleId) {
@@ -184,19 +218,19 @@
         return fail('Unknown role.');
       }
       member.roleId = roleId;
-      return { ok: true, member: member };
+      return { ok: true, member: copyOf(member) };
     }
 
     function can(memberId, permission) {
       var member = findMember(memberId);
-      if (!member) {
+      if (!member || typeof permission !== 'string') {
         return false;
       }
       var role = findRole(member.roleId);
       if (!role) {
         return false;
       }
-      return role.permissions.indexOf(permission) !== -1;
+      return role.permissions.indexOf(permission.trim()) !== -1;
     }
 
     function listMembers(departmentId) {
@@ -231,12 +265,26 @@
       if (input.startDate > input.endDate) {
         return fail('The season start date must come before or on the end date.');
       }
-      var blackouts = Array.isArray(input.blackoutDates) ? input.blackoutDates.slice() : [];
+      if (input.blackoutDates !== undefined && !Array.isArray(input.blackoutDates)) {
+        return fail('Blackout dates must be an array of calendar dates.');
+      }
+      var blackouts = input.blackoutDates === undefined ? [] : input.blackoutDates.slice();
+      var seenBlackouts = Object.create(null);
+      var uniqueBlackouts = [];
       for (var b = 0; b < blackouts.length; b++) {
         if (!isValidDate(blackouts[b])) {
           return fail('Blackout dates must be real calendar days formatted as YYYY-MM-DD.');
         }
+        if (blackouts[b] < input.startDate || blackouts[b] > input.endDate) {
+          return fail('Every blackout date must fall inside the season range.');
+        }
+        if (seenBlackouts[blackouts[b]]) {
+          continue;
+        }
+        seenBlackouts[blackouts[b]] = true;
+        uniqueBlackouts.push(blackouts[b]);
       }
+      uniqueBlackouts.sort();
       for (var i = 0; i < seasons.length; i++) {
         var other = seasons[i];
         if (other.departmentId === input.departmentId
@@ -251,14 +299,14 @@
         name: input.name.trim(),
         startDate: input.startDate,
         endDate: input.endDate,
-        blackoutDates: blackouts
+        blackoutDates: uniqueBlackouts
       };
       seasons.push(season);
       seasons.sort(function (a, b2) {
         if (a.startDate !== b2.startDate) { return a.startDate < b2.startDate ? -1 : 1; }
         return a.name < b2.name ? -1 : 1;
       });
-      return { ok: true, season: season };
+      return { ok: true, season: copyOf(season) };
     }
 
     function listSeasons(departmentId) {
@@ -307,49 +355,124 @@
       };
     }
 
+    /*
+     * Restores a snapshot. Validation goes through the same add* functions
+     * used by the forms, but well formed ids from the snapshot are retained so
+     * member to department and role references survive the round trip. All
+     * incoming ids are reserved before replacements are allocated. References
+     * resolve through the first successfully validated row for an original
+     * id, never through an unrelated replacement that happens to share it.
+     */
     function restore(data) {
       if (!data || typeof data !== 'object') {
         return 0;
       }
       var restored = 0;
       var lists = {
-        departments: data.departments,
-        roles: data.roles,
-        members: data.members,
-        seasons: data.seasons
+        departments: Array.isArray(data.departments) ? data.departments : [],
+        roles: Array.isArray(data.roles) ? data.roles : [],
+        members: Array.isArray(data.members) ? data.members : [],
+        seasons: Array.isArray(data.seasons) ? data.seasons : []
       };
-      if (Array.isArray(lists.departments)) {
-        lists.departments.forEach(function (d) {
-          if (d && typeof d.name === 'string') {
-            var result = addDepartment(d.name, d.description);
-            if (result.ok) { restored++; }
+
+      function idPlan(existing, incoming, prefix) {
+        var pattern = new RegExp('^' + prefix + '\\d+$');
+        var used = Object.create(null);
+        var reserved = Object.create(null);
+        var mapping = Object.create(null);
+        existing.forEach(function (item) {
+          used[item.id] = true;
+          mapping[item.id] = item.id;
+        });
+        incoming.forEach(function (item) {
+          if (item && typeof item.id === 'string' && item.id.length) {
+            /* A rejected incoming row must not fall back to an existing id. */
+            delete mapping[item.id];
+            if (pattern.test(item.id) && item.id.trim() === item.id) { reserved[item.id] = true; }
           }
         });
+        return { prefix: prefix, pattern: pattern, used: used, reserved: reserved, mapping: mapping };
       }
-      if (Array.isArray(lists.roles)) {
-        lists.roles.forEach(function (r) {
-          if (r && typeof r.name === 'string' && r.id !== 'r1' && r.id !== 'r2' && r.id !== 'r3') {
-            var result = addRole(r.name, r.permissions);
-            if (result.ok) { restored++; }
+
+      var departmentIds = idPlan(departments, lists.departments, 'd');
+      var roleIds = idPlan(roles, lists.roles, 'r');
+      var memberIds = idPlan(members, lists.members, 'm');
+      var seasonIds = idPlan(seasons, lists.seasons, 's');
+      function retainOrReplaceId(plan, originalId, record) {
+        var id = originalId;
+        if (typeof id !== 'string' || !plan.pattern.test(id) || id.trim() !== id || plan.used[id]) {
+          var number = 1;
+          do { id = plan.prefix + number++; } while (plan.used[id] || plan.reserved[id]);
+        }
+        record.id = id;
+        plan.used[id] = true;
+        if (typeof originalId === 'string' && originalId.length
+          && !Object.prototype.hasOwnProperty.call(plan.mapping, originalId)) {
+          plan.mapping[originalId] = id;
+        }
+      }
+
+      function reference(plan, id) {
+        return typeof id === 'string' && Object.prototype.hasOwnProperty.call(plan.mapping, id)
+          ? plan.mapping[id] : undefined;
+      }
+
+      lists.departments.forEach(function (d) {
+        if (d && typeof d.name === 'string') {
+          var result = addDepartment(d.name, d.description);
+          if (result.ok) {
+            retainOrReplaceId(departmentIds, d.id, findDepartment(result.department.id));
+            restored++;
           }
-        });
-      }
-      if (Array.isArray(lists.members)) {
-        lists.members.forEach(function (m) {
-          if (m && typeof m.name === 'string') {
-            var result = addMember(m.name, m.departmentId, m.roleId);
-            if (result.ok) { restored++; }
+        }
+      });
+      lists.roles.forEach(function (r) {
+        if (r && typeof r.name === 'string') {
+          var normalized = normalizePermissions(r.permissions);
+          if (!normalized.ok) { return; }
+          var builtIn = ['r1', 'r2', 'r3'].indexOf(r.id) !== -1 ? findRole(r.id) : null;
+          if (builtIn && r.name.trim().toLowerCase() === builtIn.name.toLowerCase()
+            && normalized.permissions.length === builtIn.permissions.length) {
+            var expected = builtIn.permissions.slice().sort();
+            var supplied = normalized.permissions.slice().sort();
+            if (supplied.every(function (permission, index) { return permission === expected[index]; })) {
+              if (!Object.prototype.hasOwnProperty.call(roleIds.mapping, r.id)) {
+                roleIds.mapping[r.id] = builtIn.id;
+              }
+              return;
+            }
           }
-        });
-      }
-      if (Array.isArray(lists.seasons)) {
-        lists.seasons.forEach(function (s) {
-          if (s && typeof s.name === 'string') {
-            var result = addSeason(s);
-            if (result.ok) { restored++; }
+          var result = addRole(r.name, normalized.permissions);
+          if (result.ok) {
+            retainOrReplaceId(roleIds, r.id, findRole(result.role.id));
+            restored++;
           }
-        });
-      }
+        }
+      });
+      lists.members.forEach(function (m) {
+        if (m && typeof m.name === 'string') {
+          var result = addMember(m.name, reference(departmentIds, m.departmentId), reference(roleIds, m.roleId));
+          if (result.ok) {
+            retainOrReplaceId(memberIds, m.id, findMember(result.member.id));
+            restored++;
+          }
+        }
+      });
+      lists.seasons.forEach(function (s) {
+        if (s && typeof s.name === 'string') {
+          var result = addSeason({
+            name: s.name,
+            departmentId: reference(departmentIds, s.departmentId),
+            startDate: s.startDate,
+            endDate: s.endDate,
+            blackoutDates: s.blackoutDates
+          });
+          if (result.ok) {
+            retainOrReplaceId(seasonIds, s.id, findSeason(result.season.id));
+            restored++;
+          }
+        }
+      });
       return restored;
     }
 

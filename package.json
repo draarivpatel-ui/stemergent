@@ -1,11 +1,15 @@
 {
   "name": "stemergent",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Offline forecast engine and heat safety policy tracker. Static site, zero dependencies, synthetic fixtures.",
-  "author": "Aariv Patel",
+  "description": "Offline forecast engine and heat safety policy tracker. Static site, zero dependencies, synthetic fixtures, analytical verification.",
   "license": "MIT",
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test tests/*.test.js",
+    "check": "node -e \"const path = require('node:path'); const { execFileSync } = require('node:child_process'); const { listRepositoryFiles } = require('./tests/support/repository-hygiene.js'); const files = listRepositoryFiles(process.cwd()).filter(file => file.endsWith('.js')); for (const file of files) execFileSync(process.execPath, ['--check', path.resolve(file)], { stdio: 'inherit' }); process.stdout.write(files.length + ' JavaScript files checked\\n');\"",
+    "verify": "npm run check && npm test"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

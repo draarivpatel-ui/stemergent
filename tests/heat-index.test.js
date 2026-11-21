@@ -24,7 +24,7 @@ test('heat index returns null for invalid input', () => {
 
 test('heat index uses the simple branch when its average stays under 80', () => {
   // Simple formula at 80 F and 20 percent: 78.64, average 79.32, so the
-  // simple value stands and rounds to 79.
+  // averaged value stands and rounds to 79.
   assert.strictEqual(engine.heatIndex(80, 20), 79);
 });
 
