@@ -1179,6 +1179,104 @@ td.none {
 }
 
 /* --------------------------------------------------------------------------
+   Safety envelope lab
+   -------------------------------------------------------------------------- */
+
+.lab-chart,
+.lab-matrix {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 6px 0 4px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface-deep);
+}
+
+.lab-chart text,
+.lab-matrix text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--ink-faint);
+}
+
+.lab-chart [tabindex],
+.lab-matrix [tabindex] {
+  cursor: crosshair;
+}
+
+.lab-chart [tabindex]:focus,
+.lab-matrix [tabindex]:focus {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.lab-detail {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.lab-detail.ok {
+  color: var(--moss);
+}
+
+.lab-detail.fail {
+  color: var(--alert);
+}
+
+.digest-line {
+  margin: 14px 0 10px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-faint);
+  letter-spacing: 0.02em;
+}
+
+.digest-line code {
+  color: var(--teal);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.lab-pick {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--card-raised);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.lab-pick:hover {
+  border-color: var(--teal);
+}
+
+.lab-pick[aria-pressed="true"] {
+  border-color: var(--teal);
+  background: var(--teal-wash);
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+
+.lab-row-active td {
+  background: rgba(79, 209, 197, 0.05);
+}
+
+#lab-share-field {
+  font-size: 0.74rem;
+}
+
+/* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
 

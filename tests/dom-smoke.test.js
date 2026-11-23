@@ -56,10 +56,10 @@ test('DOM shell: skip link, live status region, and noscript fallback exist', ()
   assert.match(HTML, /<noscript>/);
 });
 
-test('DOM shell: three ARIA tabs match three labelled tabpanels', () => {
+test('DOM shell: four ARIA tabs match four labelled tabpanels', () => {
   const HTML = readProject('index.html');
   const tabs = [...HTML.matchAll(/role="tab"\s+id="([^"]+)"\s+aria-controls="([^"]+)"/g)];
-  assert.equal(tabs.length, 3);
+  assert.equal(tabs.length, 4);
   for (const [, tabId, panelId] of tabs) {
     assert.ok(HTML.includes('id="' + panelId + '"'), panelId + ' must exist');
     assert.match(HTML, new RegExp('role="tabpanel"[^>]*aria-labelledby="' + tabId + '"'));
@@ -295,6 +295,11 @@ test('Runtime: tabs switch by click and by every keyboard key, with focus and hi
   getEl('tab-departments').fire('keydown', { key: 'Home' });
   assert.equal(getEl('tab-forecast').getAttribute('aria-selected'), 'true');
   getEl('tab-forecast').fire('keydown', { key: 'End' });
+  assert.equal(getEl('tab-lab').getAttribute('aria-selected'), 'true');
+  getEl('tab-lab').fire('keydown', { key: 'ArrowRight' });
+  assert.equal(getEl('tab-forecast').getAttribute('aria-selected'), 'true');
+  getEl('tab-forecast').fire('keydown', { key: 'End' });
+  getEl('tab-lab').fire('keydown', { key: 'ArrowLeft' });
   assert.equal(getEl('tab-departments').getAttribute('aria-selected'), 'true');
   getEl('tab-departments').fire('keydown', { key: 'ArrowLeft' });
   assert.equal(getEl('tab-policy').getAttribute('aria-selected'), 'true');

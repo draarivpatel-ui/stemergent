@@ -33,6 +33,7 @@
           <button class="tab" role="tab" id="tab-forecast" aria-controls="panel-forecast" aria-selected="true" type="button">Forecast Engine</button>
           <button class="tab" role="tab" id="tab-policy" aria-controls="panel-policy" aria-selected="false" tabindex="-1" type="button">Heat Policy Tracker</button>
           <button class="tab" role="tab" id="tab-departments" aria-controls="panel-departments" aria-selected="false" tabindex="-1" type="button">Departments</button>
+          <button class="tab" role="tab" id="tab-lab" aria-controls="panel-lab" aria-selected="false" tabindex="-1" type="button">Safety Envelope Lab</button>
         </div>
       </nav>
     </div>
@@ -404,6 +405,124 @@
         </section>
       </div>
     </section>
+
+    <section id="panel-lab" class="panel" role="tabpanel" aria-labelledby="tab-lab" tabindex="0" hidden>
+      <div class="panel-head">
+        <div>
+          <h1 class="panel-title">Safety Envelope Lab</h1>
+        </div>
+        <div class="status-plate" aria-label="Lab integrity">
+          <span class="status-key">Digest</span>
+          <span class="status-value">SHA-256</span>
+          <span class="status-key">Fixtures</span>
+          <span class="status-value">Synthetic</span>
+        </div>
+      </div>
+
+      <form class="card section-card" id="lab-controls" aria-label="Lab window selection">
+        <div class="run-row">
+          <label class="field field-inline" for="lab-fixture">
+            <span>Fixture</span>
+            <select id="lab-fixture" name="lab-fixture">
+              <option value="summer">Synthetic Summer Heat Wave</option>
+              <option value="winter">Synthetic Winter Cold Snap</option>
+            </select>
+          </label>
+          <label class="field field-inline" for="lab-hours">
+            <span>Horizon</span>
+            <select id="lab-hours" name="lab-hours">
+              <option value="6">6 hours</option>
+              <option value="12" selected>12 hours</option>
+              <option value="24">24 hours</option>
+              <option value="48">48 hours</option>
+            </select>
+          </label>
+          <button class="btn" id="lab-run" type="button">Run Lab</button>
+          <p class="run-meta" id="lab-meta" aria-live="polite">Ready when you are.</p>
+        </div>
+      </form>
+
+      <section class="card section-card" aria-labelledby="lab-compare-heading">
+        <h2 id="lab-compare-heading" class="section-title">Five Schedule Policy Comparator</h2>
+        <div class="table-scroll">
+          <table id="lab-schedule-table">
+            <caption id="lab-schedule-caption"></caption>
+            <thead>
+              <tr>
+                <th scope="col">Schedule</th>
+                <th scope="col" class="num">Practice Hours</th>
+                <th scope="col" class="num">Peak Apparent</th>
+                <th scope="col" class="num">Lowest Apparent</th>
+                <th scope="col">Worst Tier</th>
+                <th scope="col" class="num">Compliant</th>
+                <th scope="col" class="num">Escalation Jumps</th>
+                <th scope="col">Safe Windows</th>
+              </tr>
+            </thead>
+            <tbody id="lab-schedule-body"></tbody>
+          </table>
+        </div>
+        <p class="section-note">Five candidate practice schedules scored on the same forecast window through the real heat index, wind chill, humidity, and tier engine. Compliant counts practice hours where modified outdoor activity fits the tier. Select a schedule to pin it in the share link and the audited brief.</p>
+      </section>
+
+      <section class="card section-card" aria-labelledby="lab-chart-heading">
+        <h2 id="lab-chart-heading" class="section-title">Apparent-Temperature and Tier-Band Chart</h2>
+        <svg id="lab-chart" class="lab-chart" role="img" aria-labelledby="lab-chart-heading" aria-describedby="lab-chart-desc" viewBox="0 0 760 280" preserveAspectRatio="xMidYMid meet"></svg>
+        <p class="visually-hidden" id="lab-chart-desc"></p>
+        <p class="lab-detail" id="lab-chart-detail">Focus an hour marker to read its exact values.</p>
+        <p class="section-note">Apparent temperature is the heat index when defined, the wind chill when defined, otherwise the air temperature. Bands follow the five policy tiers, markers of the selected schedule carry a ring, and every hour marker is keyboard focusable.</p>
+      </section>
+
+      <section class="card section-card" aria-labelledby="lab-matrix-heading">
+        <h2 id="lab-matrix-heading" class="section-title">Heat-Index Iso-Tier Matrix</h2>
+        <svg id="lab-matrix" class="lab-matrix" role="img" aria-labelledby="lab-matrix-heading" aria-describedby="lab-matrix-desc" viewBox="0 0 760 470" preserveAspectRatio="xMidYMid meet"></svg>
+        <p class="visually-hidden" id="lab-matrix-desc"></p>
+        <p class="lab-detail" id="lab-matrix-detail">Focus a cell to read its formula branch and tier.</p>
+        <p class="section-note">Air temperature runs across, relative humidity runs down. Cell color is the policy tier at that heat index, a dashed outline marks the Steadman simple branch, and the tick marks are the exact one degree tier edges. Every cell is keyboard focusable.</p>
+      </section>
+
+      <section class="card section-card" aria-labelledby="lab-export-heading">
+        <h2 id="lab-export-heading" class="section-title">Audited Safety Brief</h2>
+        <dl class="diagnostics-meta" id="lab-brief-meta"></dl>
+        <p class="digest-line">SHA-256 <code id="lab-digest">Not computed</code></p>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="lab-export-json" type="button">Export JSON</button>
+          <button class="btn btn-ghost" id="lab-export-csv" type="button">Export CSV</button>
+          <button class="btn btn-ghost" id="lab-export-md" type="button">Export Markdown</button>
+          <button class="btn btn-ghost" id="lab-copy-link" type="button">Copy Share Link</button>
+          <button class="btn btn-ghost" id="lab-verify" type="button">Verify Digest</button>
+          <button class="btn btn-ghost" id="lab-tamper" type="button">Tamper Demo</button>
+        </div>
+        <div class="field">
+          <label for="lab-share-field">Share link</label>
+          <input type="text" id="lab-share-field" readonly>
+        </div>
+        <p class="lab-detail" id="lab-verify-status" aria-live="polite"></p>
+        <p class="section-note">One canonical payload per state stamps the fingerprint, the JSON file, the CSV header, and the Markdown footer with the same unkeyed tamper detection digest. Verify recomputes it; Tamper Demo alters a copy and shows the mismatch. A digest proves integrity of this payload, it is not a signature.</p>
+      </section>
+
+      <section class="card section-card" aria-labelledby="lab-selftest-heading">
+        <div class="section-head-row">
+          <h2 id="lab-selftest-heading" class="section-title">Deterministic Self-Tests</h2>
+          <span class="check-badge" id="lab-selftest-badge" aria-live="polite"></span>
+        </div>
+        <ul class="check-list" id="lab-selftest-list" aria-live="polite"></ul>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="lab-selftest-run" type="button">Run Self-Tests</button>
+        </div>
+        <p class="section-note">Runs inside the page against the shipped formulas: SHA-256 known answers, validity windows, formula branches, diagnostics parity, CSV escaping, tamper detection, and the share link codec.</p>
+      </section>
+
+      <aside class="data-note" aria-labelledby="lab-data-heading">
+        <h2 id="lab-data-heading" class="section-title">About the Lab Numbers</h2>
+        <p>
+          Every value is computed locally from the same labeled synthetic fixtures as the forecast
+          engine. Schedules are planning scenarios, not recommendations, and the tiers are modeled on
+          National Weather Service heat risk categories rather than official rule text. The share
+          link encodes only the lab view state; it carries no personal data and calls no service.
+        </p>
+      </aside>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -427,6 +546,7 @@
   <script src="js/policy-tracker.js"></script>
   <script src="js/department.js"></script>
   <script src="data/fixtures.js"></script>
+  <script src="js/thermal-lab.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

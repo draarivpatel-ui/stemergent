@@ -49,7 +49,7 @@ test('index.html contains no inline style attributes', () => {
 
 test('every script tag in index.html loads an external file', () => {
   const tags = HTML.match(/<script\b[^>]*>/gi) || [];
-  assert.equal(tags.length, 5);
+  assert.equal(tags.length, 6);
   for (const tag of tags) {
     assert.ok(/\bsrc="[^"]+"/.test(tag), 'inline script found: ' + tag);
   }

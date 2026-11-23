@@ -5,7 +5,7 @@ records the build, the reproduced verification results, and the limits of the to
 
 ## What Was Built
 
-A zero dependency, single page app in plain HTML, CSS, and JavaScript with three tabs:
+A zero dependency, single page app in plain HTML, CSS, and JavaScript with four tabs:
 
 1. **Forecast Engine.** Ingests one of two labeled synthetic hourly fixtures (summer heat wave and
    winter cold snap, 30 observations each with temperature, dew point, wind, and cloud cover) and
@@ -22,6 +22,15 @@ A zero dependency, single page app in plain HTML, CSS, and JavaScript with three
 3. **Departments.** An isolated module managing departments, roles with permissions, and season
    calendars with blackout dates and overlap rejection. Boundary document in DEPARTMENT.md; its own
    test file group proves the isolation textually and behaviorally.
+4. **Safety Envelope Lab.** A five schedule policy comparator over the same forecast window
+   (early morning, mid morning, peak afternoon, late evening, and a tier gated adaptive shift),
+   reporting scheduled hours, peak and lowest apparent temperature, worst tier, compliant hours,
+   escalation jumps, and safe windows. An SVG chart plots apparent temperature against the five
+   tier bands, an SVG matrix maps the heat index across 70 to 115 F and 10 to 100 percent humidity
+   with branch and tier edge markings, and a canonical payload stamped with a pure JavaScript
+   SHA-256 digest exports as JSON, CSV, or Markdown with interactive verify and tamper checks.
+   State round trips through a strict `#se=` URL hash codec, and an in page runner reports 18
+   deterministic self tests.
 
 Design: a dark instrument panel with a fixed measurement grid, monospaced technical labels and
 numerals, tabular numerals in every table and statistic, and teal and amber status accents.
@@ -72,11 +81,12 @@ no emoji icons, and no hype vocabulary in the interface (verified by scan).
 | tests/diagnostics.test.js | 29 |
 | tests/hygiene.test.js | 16 |
 | tests/hardening.test.js | 35 |
-| **Total** | **237 tests, 237 pass, 0 fail, 0 skipped** |
+| tests/thermal-lab.test.js | 148 |
+| **Total** | **385 tests, 385 pass, 0 fail, 0 skipped** |
 
 The hygiene suite scans all source, tests, support files, documentation, media metadata, and
 rendered demo samples. The application has no dependencies; media checks use locally installed
-FFmpeg, ffprobe, and Tesseract. `npm run check` runs `node --check` on all 18
+FFmpeg, ffprobe, and Tesseract. `npm run check` runs `node --check` on all 20
 JavaScript files; `npm run verify` runs the checks and then the suite. Heat index and wind chill
 expected values were derived from the published formulas, including the NWS worked example
 (96 F at 65 percent gives 121) and the NWS chart case (20 F at 20 mph gives 4.2). The forecast
@@ -108,8 +118,9 @@ verification passes 6 of 6 on a clean season file.
   every escalation across the season, verifies the season file, and exports it as CSV or JSON.
 - An isolated Department module with its own boundary document and test group: departments,
   roles, and season calendars in a sealed, dependency free file.
-- A test suite of 237 passing tests covering published NWS worked examples, tier boundaries,
-  escalation ordering, interactive DOM rendering, named regressions for every audited defect, and
-  tamper detection on both verification systems.
+- A test suite of 385 passing tests covering published NWS worked examples, tier boundaries,
+  escalation ordering, interactive DOM rendering, named regressions for every audited defect,
+  tamper detection on both verification systems, SHA-256 vectors, the bookmark codec, and the
+  lab comparator and exporters.
 - Static host ready as-is: one page, zero dependencies, zero network calls, honest labels on
   every synthetic number, and a README that shows exactly where a live hourly feed would plug in.

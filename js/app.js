@@ -14,6 +14,7 @@
   var policy = window.StemergentPolicy;
   var departmentModule = window.StemergentDepartment;
   var fixtures = window.StemergentFixtures;
+  var lab = window.StemergentThermalLab || null;
 
   if (!engine || !policy || !departmentModule || !fixtures) {
     return;
@@ -26,6 +27,8 @@
     forecastHours: 12,
     forecast: null,
     discussion: null,
+    labSchedule: 'adaptive',
+    activeTab: 'forecast',
     tracker: policy.createTracker(),
     registry: departmentModule.createRegistry()
   };
@@ -174,9 +177,12 @@
      Tabs
      --------------------------------------------------------------------- */
 
-  var TAB_IDS = ['forecast', 'policy', 'departments'];
+  var TAB_IDS = lab ? ['forecast', 'policy', 'departments', 'lab'] : ['forecast', 'policy', 'departments'];
 
   function activateTab(key) {
+    if (TAB_IDS.indexOf(key) === -1) {
+      return;
+    }
     TAB_IDS.forEach(function (id) {
       var tab = $('tab-' + id);
       var panel = $('panel-' + id);
@@ -190,6 +196,8 @@
         panel.classList.add('panel-enter');
       }
     });
+    state.activeTab = key;
+    writeLabHash();
   }
 
   function setupTabs() {
@@ -404,23 +412,37 @@
       + state.forecast.diagnostics.passCount + ' of ' + state.forecast.diagnostics.checkCount + ' checks passed.');
   }
 
+  function syncWindowControls() {
+    document.querySelectorAll('input[name="fixture"]').forEach(function (radio) {
+      radio.checked = radio.value === state.fixtureKey;
+    });
+    $('forecast-hours').value = String(state.forecastHours);
+    if (lab) {
+      $('lab-fixture').value = state.fixtureKey;
+      $('lab-hours').value = String(state.forecastHours);
+    }
+  }
+
   function runForecast() {
     state.fixtureKey = getSelectedFixture();
     state.forecastHours = readForecastHours();
     saveState();
+    syncWindowControls();
     renderForecast();
+    if (lab) {
+      renderLab();
+      writeLabHash();
+    }
   }
 
   function setupForecast() {
     var radios = document.querySelectorAll('input[name="fixture"]');
     radios.forEach(function (radio) {
       radio.addEventListener('change', runForecast);
-      radio.checked = radio.value === state.fixtureKey;
     });
-    var hoursSelect = $('forecast-hours');
-    hoursSelect.value = String(state.forecastHours);
-    hoursSelect.addEventListener('change', runForecast);
+    $('forecast-hours').addEventListener('change', runForecast);
     $('run-forecast').addEventListener('click', runForecast);
+    syncWindowControls();
     renderForecast();
   }
 
@@ -640,6 +662,7 @@
       state.registry = departmentModule.createRegistry();
       state.fixtureKey = 'summer';
       state.forecastHours = 12;
+      state.labSchedule = 'adaptive';
       document.querySelectorAll('input[name="fixture"]').forEach(function (radio) {
         radio.checked = radio.value === 'summer';
       });
@@ -647,6 +670,10 @@
       $('use-forecast-peak').checked = false;
       $('decision-hi').disabled = false;
       renderForecast();
+      if (lab) {
+        renderLab();
+        writeLabHash();
+      }
       renderDecisionTable();
       renderEscalations();
       renderPolicyStats();
@@ -798,15 +825,563 @@
   }
 
   /* ---------------------------------------------------------------------
+     Safety envelope lab panel
+     --------------------------------------------------------------------- */
+
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var TIER_RANK_COLORS = ['#6ccb9a', '#f2b134', '#f4865b', '#ff8b8b', '#e04848'];
+
+  function svgEl(tag, attrs, children) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) {
+        var value = attrs[key];
+        if (value === null || value === undefined) {
+          return;
+        }
+        if (key === 'text') {
+          node.textContent = String(value);
+        } else {
+          node.setAttribute(key, String(value));
+        }
+      });
+    }
+    (children || []).forEach(function (child) {
+      if (child !== null && child !== undefined) {
+        node.appendChild(child);
+      }
+    });
+    return node;
+  }
+
+  function labAllowed() {
+    return {
+      fixtures: ['summer', 'winter'],
+      hours: [6, 12, 24, 48],
+      schedules: lab.SCHEDULES.map(function (schedule) { return schedule.key; }),
+      tabs: TAB_IDS.slice()
+    };
+  }
+
+  function labStatePayload() {
+    return {
+      f: state.fixtureKey,
+      h: state.forecastHours,
+      s: state.labSchedule,
+      t: state.activeTab
+    };
+  }
+
+  function labHash() {
+    return lab ? lab.encodeLabHash(labStatePayload(), labAllowed()) : null;
+  }
+
+  function shareLink() {
+    var encoded = labHash();
+    if (!encoded) { return ''; }
+    var base = window.location && typeof window.location.href === 'string'
+      ? window.location.href.split('#')[0]
+      : '';
+    return base + encoded;
+  }
+
+  function writeLabHash() {
+    if (!lab || !window.history || !window.location) {
+      return;
+    }
+    var encoded = labHash();
+    if (!encoded) {
+      return;
+    }
+    try {
+      window.history.replaceState(null, '', encoded);
+    } catch (err) {
+      /* Some contexts refuse replaceState; the link field still carries the hash. */
+    }
+  }
+
+  function applyHash(hash) {
+    if (!lab) {
+      return false;
+    }
+    var decoded = lab.decodeLabHash(hash, labAllowed());
+    if (!decoded) {
+      return false;
+    }
+    state.fixtureKey = decoded.f;
+    state.forecastHours = decoded.h;
+    state.labSchedule = decoded.s;
+    syncWindowControls();
+    renderForecast();
+    renderLab();
+    activateTab(decoded.t);
+    saveState();
+    return true;
+  }
+
+  function applyHashFromLocation() {
+    if (!lab || !window.location || typeof window.location.hash !== 'string') {
+      return false;
+    }
+    var decoded = lab.decodeLabHash(window.location.hash, labAllowed());
+    if (!decoded) {
+      return false;
+    }
+    state.fixtureKey = decoded.f;
+    state.forecastHours = decoded.h;
+    state.labSchedule = decoded.s;
+    state.activeTab = decoded.t;
+    return true;
+  }
+
+  function tierRankColor(rank) {
+    return TIER_RANK_COLORS[rank] || '#7e93a8';
+  }
+
+  function apparentLabelFor(hour) {
+    var kind = lab.apparentKindForHour(hour) || 'No reading';
+    var value = lab.apparentForHour(hour);
+    return { kind: kind, value: value };
+  }
+
+  function renderScheduleTable(report) {
+    var body = $('lab-schedule-body');
+    body.textContent = '';
+    var includeDates = report.hours >= 24;
+    report.rows.forEach(function (row) {
+      var pick = h('button', {
+        class: 'lab-pick',
+        type: 'button',
+        'aria-pressed': row.key === state.labSchedule ? 'true' : 'false',
+        text: row.label
+      });
+      pick.addEventListener('click', function () {
+        state.labSchedule = row.key;
+        saveState();
+        renderLab();
+        writeLabHash();
+        announce('Schedule ' + row.label + ' selected.');
+      });
+      var tr = h('tr', { class: row.key === state.labSchedule ? 'lab-row-active' : '' }, [
+        h('td', null, [pick]),
+        h('td', { class: 'num', text: String(row.scheduledHours) }),
+        h('td', { class: 'num', text: row.peakApparentF === null ? 'No hours' : row.peakApparentF + '°' }),
+        h('td', { class: 'num', text: row.lowestApparentF === null ? 'No hours' : row.lowestApparentF + '°' }),
+        h('td', null, [row.worstTier ? tierChip(row.worstTier.name, row.worstTier.colorKey) : h('span', { class: 'none', text: 'No hours' })]),
+        h('td', { class: 'num', text: row.compliantHours + ' / ' + row.scheduledHours }),
+        h('td', { class: 'num', text: String(row.escalationJumps) }),
+        h('td', {
+          class: 'num',
+          text: row.safeWindows.length
+            ? row.safeWindows.map(function (w) {
+              return engine.timeLabel(w.startTime, includeDates) + ' to ' + engine.timeLabel(w.endTime, includeDates);
+            }).join('; ')
+            : 'None'
+        })
+      ]);
+      body.appendChild(tr);
+    });
+    var fixture = fixtures[state.fixtureKey];
+    $('lab-schedule-caption').textContent = fixture.label + ', ' + report.hours
+      + ' forecast hours from an anchor at ' + engine.timeLabel(report.anchorTime, false)
+      + ', UTC offset ' + report.utcOffset + '. Synthetic data.';
+  }
+
+  function renderLabChart(report) {
+    var chart = $('lab-chart');
+    chart.textContent = '';
+    var hours = report.forecast.hours;
+    var W = 760;
+    var H = 280;
+    var m = { l: 46, r: 14, t: 12, b: 40 };
+    var plotW = W - m.l - m.r;
+    var plotH = H - m.t - m.b;
+
+    var apparent = hours.map(apparentLabelFor);
+    var values = apparent.map(function (a) { return a.value === null ? 0 : a.value; });
+    var lo = Math.floor((Math.min.apply(null, values) - 4) / 5) * 5;
+    var hi = Math.ceil((Math.max.apply(null, values) + 4) / 5) * 5;
+    if (hi <= lo) { hi = lo + 10; }
+    function x(i) { return m.l + (hours.length === 1 ? plotW / 2 : (i / (hours.length - 1)) * plotW); }
+    function y(v) { return m.t + plotH - ((v - lo) / (hi - lo)) * plotH; }
+
+    var selectedRow = report.rows.filter(function (row) { return row.key === state.labSchedule; })[0];
+    var practiceTimes = {};
+    if (selectedRow) {
+      selectedRow.blocks.forEach(function (block) {
+        var inside = false;
+        hours.forEach(function (hour, i) {
+          if (hour.time === block.startTime) { inside = true; }
+          if (inside) { practiceTimes[i] = true; }
+          if (hour.time === block.endTime) { inside = false; }
+        });
+      });
+    }
+
+    var bands = [
+      { rank: 0, top: 80 }, { rank: 1, top: 90 }, { rank: 2, top: 103 },
+      { rank: 3, top: 125 }, { rank: 4, top: Infinity }
+    ];
+    var prevTop = -Infinity;
+    bands.forEach(function (band) {
+      var bandBottom = Math.max(lo, prevTop);
+      var bandTop = Math.min(hi, band.top);
+      if (bandTop > bandBottom) {
+        chart.appendChild(svgEl('rect', {
+          x: m.l, y: y(bandTop), width: plotW, height: y(bandBottom) - y(bandTop),
+          fill: tierRankColor(band.rank), 'fill-opacity': '0.08'
+        }));
+      }
+      prevTop = band.top;
+      if (band.top !== Infinity && band.top > lo && band.top < hi) {
+        chart.appendChild(svgEl('line', {
+          x1: m.l, x2: m.l + plotW, y1: y(band.top), y2: y(band.top),
+          stroke: tierRankColor(band.rank), 'stroke-opacity': '0.45', 'stroke-dasharray': '4 4'
+        }));
+        chart.appendChild(svgEl('text', {
+          x: m.l + plotW + 2, y: y(band.top) + 3, 'font-size': '9', fill: tierRankColor(band.rank),
+          text: String(band.top)
+        }));
+      }
+    });
+
+    var step = Math.max(1, Math.ceil(hours.length / 8));
+    hours.forEach(function (hour, i) {
+      var a = apparent[i];
+      var value = a.value === null ? 0 : a.value;
+      if (i > 0) {
+        var prev = apparent[i - 1].value === null ? 0 : apparent[i - 1].value;
+        chart.appendChild(svgEl('line', {
+          x1: x(i - 1), y1: y(prev), x2: x(i), y2: y(value),
+          stroke: '#4fd1c5', 'stroke-width': '1.6', 'stroke-opacity': '0.75'
+        }));
+      }
+      if (i % step === 0 || i === hours.length - 1) {
+        chart.appendChild(svgEl('text', {
+          x: x(i), y: H - m.b + 18, 'text-anchor': 'middle',
+          text: engine.hourLabel(hour.time)
+        }));
+      }
+    });
+
+    var includeDates = report.hours >= 24;
+    hours.forEach(function (hour, i) {
+      var a = apparent[i];
+      var value = a.value === null ? 0 : a.value;
+      var rank = policy.tierFor(value) ? policy.tierFor(value).rank : null;
+      var title = engine.timeLabel(hour.time, includeDates) + ': apparent ' + value + ' F ('
+        + a.kind + '), ' + (rank === null ? 'no tier' : policy.tierFor(value).name);
+      var dot = svgEl('circle', {
+        cx: x(i), cy: y(value), r: practiceTimes[i] ? 6 : 4,
+        fill: rank === null ? '#7e93a8' : tierRankColor(rank),
+        stroke: practiceTimes[i] ? '#4fd1c5' : '#0d1621',
+        'stroke-width': practiceTimes[i] ? '2' : '1',
+        tabindex: '0', focusable: 'true'
+      }, [svgEl('title', { text: title })]);
+      dot.setAttribute('aria-label', title);
+      dot.addEventListener('focus', function () {
+        $('lab-chart-detail').textContent = title;
+      });
+      dot.addEventListener('mouseover', function () {
+        $('lab-chart-detail').textContent = title;
+      });
+      chart.appendChild(dot);
+    });
+
+    var desc = 'Apparent temperature chart of ' + hours.length + ' forecast hours from '
+      + engine.timeLabel(hours[0].time, includeDates) + ' to '
+      + engine.timeLabel(hours[hours.length - 1].time, includeDates) + ', ranging '
+      + Math.round(Math.min.apply(null, values)) + ' to ' + Math.round(Math.max.apply(null, values))
+      + ' F against the five policy tier bands.';
+    $('lab-chart-desc').textContent = desc;
+  }
+
+  function renderLabMatrix() {
+    var matrix = $('lab-matrix');
+    matrix.textContent = '';
+    var envelope = lab.heatEnvelope();
+    var W = 760;
+    var H = 470;
+    var m = { l: 52, r: 14, t: 14, b: 44 };
+    var plotW = W - m.l - m.r;
+    var plotH = H - m.t - m.b;
+    var cols = envelope.temps.length;
+    var rows = envelope.rhs.length;
+    var cw = plotW / cols;
+    var ch = plotH / rows;
+
+    /* Rows render hottest humidity on top so the matrix reads like a chart. */
+    var ordered = envelope.rows.slice().reverse();
+    ordered.forEach(function (row, ri) {
+      row.cells.forEach(function (cell, ci) {
+        var cx = m.l + ci * cw;
+        var cy = m.t + ri * ch;
+        var fill = cell.tierRank === null ? '#22313f' : tierRankColor(cell.tierRank);
+        var attrs = {
+          x: cx + 1, y: cy + 1, width: cw - 2, height: ch - 2,
+          fill: fill, 'fill-opacity': cell.tierRank === null ? '0.7' : '0.85',
+          tabindex: '0', focusable: 'true'
+        };
+        if (cell.branchKey === 'steadman') {
+          attrs.stroke = '#e9f0f6';
+          attrs['stroke-dasharray'] = '3 3';
+          attrs['stroke-opacity'] = '0.5';
+        }
+        var title = 'Air ' + cell.t + ' F, humidity ' + cell.rh + '%: heat index '
+          + (cell.value === null ? 'not defined' : cell.value + ' F')
+          + ', ' + (cell.branch || 'outside the NWS window')
+          + ', tier ' + (cell.tierName || 'none')
+          + (cell.belowAirTemperature ? ', reads below air temperature' : '');
+        var rect = svgEl('rect', attrs, [svgEl('title', { text: title })]);
+        rect.setAttribute('aria-label', title);
+        rect.addEventListener('focus', function () {
+          $('lab-matrix-detail').textContent = title;
+        });
+        rect.addEventListener('mouseover', function () {
+          $('lab-matrix-detail').textContent = title;
+        });
+        matrix.appendChild(rect);
+      });
+      /* Exact one degree tier edges as tick marks on the row's top edge. */
+      row.tierEdges.forEach(function (edge) {
+        if (edge.t === null) { return; }
+        var ex = m.l + ((edge.t - envelope.domain.tMin) / (envelope.domain.tMax - envelope.domain.tMin)) * plotW;
+        matrix.appendChild(svgEl('line', {
+          x1: ex, x2: ex, y1: m.t + ri * ch, y2: m.t + ri * ch + 6,
+          stroke: '#e9f0f6', 'stroke-width': '1.4', 'stroke-opacity': '0.85'
+        }));
+      });
+      matrix.appendChild(svgEl('text', {
+        x: m.l - 8, y: m.t + ri * ch + ch / 2 + 3, 'text-anchor': 'end',
+        text: String(row.rh) + '%'
+      }));
+    });
+    envelope.temps.forEach(function (temp, ci) {
+      matrix.appendChild(svgEl('text', {
+        x: m.l + ci * cw + cw / 2, y: H - m.b + 18, 'text-anchor': 'middle',
+        text: String(temp)
+      }));
+    });
+    $('lab-matrix-desc').textContent = 'Heat index matrix across air temperatures '
+      + envelope.domain.tMin + ' to ' + envelope.domain.tMax + ' F and relative humidity '
+      + envelope.domain.rMin + ' to ' + envelope.domain.rMax
+      + ' percent. Colors mark the five policy tiers and dashed cells mark the Steadman branch.';
+  }
+
+  function renderLabBrief(briefResult) {
+    var meta = $('lab-brief-meta');
+    meta.textContent = '';
+    if (!briefResult.ok) {
+      $('lab-digest').textContent = 'Unavailable';
+      return;
+    }
+    var brief = briefResult.brief;
+    var rows = [
+      ['Fixture', brief.fixture.label],
+      ['Window', brief.window.hoursRequested + ' h from ' + brief.window.anchorTime + ' (' + brief.window.utcOffset + ')'],
+      ['Selected schedule', brief.selectedSchedule],
+      ['Forecast diagnostics', brief.diagnostics.passCount + ' / ' + brief.diagnostics.checkCount + ' passed'],
+      ['Envelope cells', String(brief.envelopeSummary.heat.cells + brief.envelopeSummary.cold.cells)]
+    ];
+    rows.forEach(function (pair) {
+      meta.appendChild(h('div', null, [
+        h('dt', { text: pair[0] }),
+        h('dd', { text: pair[1] })
+      ]));
+    });
+    $('lab-digest').textContent = brief.digest;
+    var link = shareLink();
+    $('lab-share-field').value = link;
+  }
+
+  function renderSelfTests() {
+    renderCheckList('lab-selftest-list', 'lab-selftest-badge', lab.runSelfTests());
+  }
+
+  function renderLab() {
+    if (!lab) {
+      return;
+    }
+    var fixture = fixtures[state.fixtureKey];
+    var report = lab.compareSchedules(fixture.observations, { hours: state.forecastHours });
+    if (!report.ok) {
+      $('lab-meta').textContent = 'Lab refused: ' + report.error;
+      return;
+    }
+    renderScheduleTable(report);
+    renderLabChart(report);
+    renderLabMatrix();
+    renderLabBrief(lab.cachedSafetyBrief(fixture, fixture.observations, {
+      hours: state.forecastHours,
+      schedule: state.labSchedule
+    }));
+    renderSelfTests();
+    $('lab-meta').textContent = fixture.label + ', ' + fixture.observations.length
+      + ' observations, ' + report.hours + ' hour window, ' + report.rows.length
+      + ' schedules compared.';
+  }
+
+  function setVerifyStatus(message, ok) {
+    var node = $('lab-verify-status');
+    node.textContent = message;
+    node.className = 'lab-detail ' + (ok === null ? '' : (ok ? 'ok' : 'fail'));
+  }
+
+  function currentBrief() {
+    var fixture = fixtures[state.fixtureKey];
+    var result = lab.cachedSafetyBrief(fixture, fixture.observations, {
+      hours: state.forecastHours,
+      schedule: state.labSchedule
+    });
+    return result.ok ? result.brief : null;
+  }
+
+  function copyShareLink() {
+    var text = shareLink();
+    if (!text) {
+      setVerifyStatus('No share link is available.', false);
+      return;
+    }
+    var field = $('lab-share-field');
+    field.value = text;
+    function done(ok) {
+      if (ok) {
+        setVerifyStatus('Share link copied to the clipboard.', true);
+        announce('Share link copied.');
+      } else {
+        if (typeof field.focus === 'function') { field.focus(); }
+        if (typeof field.select === 'function') { field.select(); }
+        setVerifyStatus('Clipboard unavailable; the link is selected in the field instead.', true);
+      }
+    }
+    try {
+      var clip = window.navigator && window.navigator.clipboard;
+      if (clip && typeof clip.writeText === 'function') {
+        var attempt = clip.writeText(text);
+        if (attempt && typeof attempt.then === 'function') {
+          attempt.then(function () { done(true); }, function () { done(false); });
+        } else {
+          done(true);
+        }
+      } else {
+        done(false);
+      }
+    } catch (err) {
+      done(false);
+    }
+  }
+
+  function setupLab() {
+    if (!lab) {
+      return;
+    }
+    $('lab-fixture').addEventListener('change', function () {
+      state.fixtureKey = $('lab-fixture').value === 'winter' ? 'winter' : 'summer';
+      saveState();
+      syncWindowControls();
+      renderForecast();
+      renderLab();
+      writeLabHash();
+      announce('Lab fixture switched to ' + fixtures[state.fixtureKey].label + '.');
+    });
+    $('lab-hours').addEventListener('change', function () {
+      var value = parseInt($('lab-hours').value, 10);
+      state.forecastHours = [6, 12, 24, 48].indexOf(value) !== -1 ? value : 12;
+      saveState();
+      syncWindowControls();
+      renderForecast();
+      renderLab();
+      writeLabHash();
+      announce('Lab horizon set to ' + state.forecastHours + ' hours.');
+    });
+    $('lab-run').addEventListener('click', function () {
+      renderForecast();
+      renderLab();
+      writeLabHash();
+      announce('Lab recomputed for ' + fixtures[state.fixtureKey].label + '.');
+    });
+    $('lab-export-json').addEventListener('click', function () {
+      var brief = currentBrief();
+      if (brief) {
+        downloadFile('stemergent-safety-brief.json', lab.exportBriefJson(brief), 'application/json');
+        announce('Safety brief JSON downloaded.');
+      }
+    });
+    $('lab-export-csv').addEventListener('click', function () {
+      var brief = currentBrief();
+      if (brief) {
+        downloadFile('stemergent-safety-brief.csv', lab.exportBriefCsv(brief), 'text/csv');
+        announce('Safety brief CSV downloaded.');
+      }
+    });
+    $('lab-export-md').addEventListener('click', function () {
+      var brief = currentBrief();
+      if (brief) {
+        downloadFile('stemergent-safety-brief.md', lab.exportBriefMarkdown(brief), 'text/markdown');
+        announce('Safety brief Markdown downloaded.');
+      }
+    });
+    $('lab-copy-link').addEventListener('click', copyShareLink);
+    $('lab-verify').addEventListener('click', function () {
+      var brief = currentBrief();
+      if (!brief) {
+        setVerifyStatus('No brief is available to verify.', false);
+        return;
+      }
+      var result = lab.verifySafetyBrief(brief);
+      setVerifyStatus(result.ok
+        ? 'Digest verified: the payload is intact (' + result.computedDigest.slice(0, 16) + '...).'
+        : 'Verification failed: ' + result.reason + '.', result.ok);
+      announce(result.ok ? 'Digest verified.' : 'Digest verification failed.');
+    });
+    $('lab-tamper').addEventListener('click', function () {
+      var brief = currentBrief();
+      if (!brief) {
+        setVerifyStatus('No brief is available to tamper with.', false);
+        return;
+      }
+      var tampered = lab.tamperSafetyBrief(brief);
+      var result = lab.verifySafetyBrief(tampered);
+      setVerifyStatus(result.ok
+        ? 'Tamper demo failed: the altered copy still verified.'
+        : 'Tamper check caught the altered payload: ' + result.reason + '.', !result.ok);
+      announce('Tamper demo complete.');
+    });
+    $('lab-selftest-run').addEventListener('click', function () {
+      renderSelfTests();
+      var badge = $('lab-selftest-badge');
+      announce('Self-tests finished: ' + badge.textContent + '.');
+    });
+    syncWindowControls();
+    renderLab();
+  }
+
+  /* ---------------------------------------------------------------------
      Init
      --------------------------------------------------------------------- */
 
   loadState();
+  var hashApplied = applyHashFromLocation();
   setupTabs();
   setupForecast();
   refreshDepartmentSelects();
   setupPolicy();
   setupDepartments();
+  if (lab) {
+    setupLab();
+  } else {
+    var labTab = $('tab-lab');
+    if (labTab) {
+      labTab.hidden = true;
+      labTab.setAttribute('aria-hidden', 'true');
+      labTab.tabIndex = -1;
+    }
+    var labPanel = $('panel-lab');
+    if (labPanel) {
+      labPanel.hidden = true;
+    }
+  }
+  activateTab(hashApplied ? state.activeTab : 'forecast');
   $('decision-date').value = todayLocal();
 
   /* A read only inspection hook used by the DOM wiring tests. */
@@ -814,6 +1389,9 @@
     getState: function () { return state; },
     runForecast: runForecast,
     activateTab: activateTab,
-    renderPolicyStats: renderPolicyStats
+    renderPolicyStats: renderPolicyStats,
+    applyHash: applyHash,
+    labHash: labHash,
+    renderLab: renderLab
   };
 })();

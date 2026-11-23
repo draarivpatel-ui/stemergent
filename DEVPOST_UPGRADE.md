@@ -42,6 +42,20 @@ escalation jumps from the stored records before export.
 blackout dates and overlap rejection. The module is isolated behind a documented boundary with its
 own test group.
 
+**Safety Envelope Lab.** A fourth tab that turns the forecast and policy engines into a planning
+lab. Five practice schedules, four fixed clock blocks and a tier gated adaptive shift, are
+evaluated over the same forecast window and compared on scheduled hours, peak and lowest apparent
+temperature, worst tier, compliant hours, escalation jumps, and safe practice windows. An inline
+SVG chart plots apparent temperature across the window against the five tier bands, and an SVG
+heat index matrix covers 70 to 115 F at 10 to 100 percent relative humidity, marking the exact
+Steadman and Rothfusz branch boundaries and the four tier edges recomputed at one degree
+resolution. A canonical payload is stamped with a pure JavaScript SHA-256 digest and reused for
+the on page fingerprint, the JSON export, the CSV provenance header, and the Markdown footer, so
+every artifact carries the same unkeyed tamper detection digest. Interactive verify and tamper
+buttons demonstrate the check, a strict `#se=` hash codec round trips the fixture, window,
+schedule, and tab through a shareable bookmark, and an in page self test runner reports 18
+deterministic checks.
+
 **Interaction and accessibility.** Tabs support arrow keys, Home, and End with correct focus and
 ARIA state. Every form control has an associated label, help text is linked with
 `aria-describedby`, the ribbon has a text alternative, live regions announce forecast and decision
@@ -66,8 +80,12 @@ copy.
   descriptive errors for malformed entries, and exposes `verify()` for independent checking.
 - `js/department.js` holds the isolated registry. It imports nothing and exposes exactly one
   factory function.
+- `js/thermal-lab.js` holds the lab logic: the five schedule comparator, the heat and cold
+  envelope surfaces, a pure JavaScript FIPS 180-4 SHA-256 with a canonical payload digest and a
+  bounded cache, the JSON, CSV, and Markdown exporters, the strict `#se=` bookmark codec, and the
+  deterministic self test battery.
 - `js/app.js` is the only place the modules meet. It handles DOM construction, local storage,
-  exports, and tab behavior.
+  exports, tab behavior, and the share hash wiring.
 - `data/fixtures.js` holds the two labeled synthetic series with their UTC offsets and notices.
 - `tests/support/fake-dom.js` is a small DOM double that seeds attributes from the real markup and
   captures live region messages and downloads, letting the test suite drive the actual `app.js`
@@ -130,9 +148,9 @@ node --test tests/*.test.js  # same suite without npm
 npm run verify      # syntax checks followed by the full suite
 ```
 
-**Reproduced result: 237 tests, 237 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
+**Reproduced result: 385 tests, 385 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
 source, tests, support files, documentation, media metadata, and rendered demo samples. It also
-runs `node --check` on all 18 JavaScript files.
+runs `node --check` on all 20 JavaScript files.
 
 Exact per file counts:
 
@@ -150,7 +168,8 @@ Exact per file counts:
 | `tests/diagnostics.test.js` | 29 |
 | `tests/hygiene.test.js` | 16 |
 | `tests/hardening.test.js` | 35 |
-| **Total** | **237** |
+| `tests/thermal-lab.test.js` | 148 |
+| **Total** | **385** |
 
 Exact reproduced values asserted by the tests:
 

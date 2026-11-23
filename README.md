@@ -7,7 +7,7 @@ access, no keys, no dependencies, no build step.
 
 ## What it does
 
-The page has three modules, switched by keyboard navigable tabs.
+The page has four modules, switched by keyboard navigable tabs.
 
 **Forecast Engine.** Select one of two labeled synthetic fixtures (a summer heat wave or a winter
 cold snap, 30 invented hourly observations each) and choose a 6, 12, 24, or 48 hour window. The
@@ -26,6 +26,16 @@ local storage in the browser; nothing is transmitted anywhere.
 **Departments.** A registry of departments, roles with permissions, and season calendars with
 blackout dates. The module behind this panel is isolated, with its own test file group and a
 boundary document in DEPARTMENT.md.
+
+**Safety Envelope Lab.** A planning lab built on the same forecast and policy engines. Five
+practice schedules (four fixed clock blocks plus a tier gated adaptive shift) are compared over
+the selected fixture and window, with peak and lowest apparent temperature, worst tier, compliant
+hours, escalation jumps, and safe windows per schedule. An inline SVG chart plots apparent
+temperature against the five tier bands, and an SVG heat index matrix covers 70 to 115 F at 10 to
+100 percent humidity with exact formula branch and tier edge markings. A canonical payload is
+stamped with a pure JavaScript SHA-256 (FIPS 180-4) digest and exported as JSON, formula safe CSV,
+or Markdown, with interactive verify and tamper checks. State round trips through a strict `#se=`
+URL hash codec, and an in page self test runner reports 18 deterministic checks.
 
 ## Weather math implemented
 
@@ -143,9 +153,9 @@ npm run verify      # syntax checks followed by the full test suite
 node --test tests/*.test.js  # same suite without npm
 ```
 
-Reproduced on Node v26.8.1: **237 tests, 237 pass, 0 fail, 0 skipped**. The hygiene suite scans all
+Reproduced on Node v26.8.1: **385 tests, 385 pass, 0 fail, 0 skipped**. The hygiene suite scans all
 source, tests, documentation, support files, media metadata, and rendered demo samples. Syntax
-checks cover all 18 JavaScript files.
+checks cover all 20 JavaScript files.
 
 | Test file | Tests | Focus |
 | --- | --- | --- |
@@ -161,6 +171,7 @@ checks cover all 18 JavaScript files.
 | `tests/diagnostics.test.js` | 29 | Formula vectors and tamper detection on both verification systems |
 | `tests/hygiene.test.js` | 16 | Dashes, hype vocabulary, PII, docs accuracy, syntax checks |
 | `tests/hardening.test.js` | 35 | CSP contract, no inline styles, wind verbs, formula injection, storage resilience, adversarial regressions |
+| `tests/thermal-lab.test.js` | 148 | SHA-256 vectors, hash codec, comparator, envelopes, brief exports, lab DOM wiring |
 
 Exact reproduced values used as assertions: `heatIndex(96, 65) = 121`, `windChill(20, 20) = 4.2`,
 `windChill(20, 3) = 15.7`, `heatIndex(80, 20) = 79`, `relativeHumidity(100, 75) = 45.1782`,
@@ -177,10 +188,11 @@ css/styles.css              Instrument panel styling, no framework
 js/forecast-engine.js       Humidity, heat index, wind chill, forecast, diagnostics, discussion
 js/policy-tracker.js        Tiers, decisions, escalations, verification, exports
 js/department.js            Isolated departments, roles, season calendars module
+js/thermal-lab.js           Schedule comparator, envelopes, SHA-256 brief, hash codec, self tests
 js/app.js                   UI wiring; the only place modules meet
 data/fixtures.js            Labeled synthetic fixtures
 tests/support/fake-dom.js   Small DOM double for interactive wiring tests
-tests/                      node:test suite, twelve test files
+tests/                      node:test suite, thirteen test files
 DEVPOST_UPGRADE.md          Project writeup with reproduced verification values
 DEPARTMENT.md               Department module boundary document
 NOTES.md                    Build notes and honest caveats

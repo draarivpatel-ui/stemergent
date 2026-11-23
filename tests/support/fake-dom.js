@@ -87,6 +87,7 @@ class FakeEl {
 
   focus() { this.focused = true; }
   click() { return this.fire('click'); }
+  select() { this.selected = true; }
 
   /* Depth first search by id, used by tests to find dynamically built nodes. */
   findById(id) {
@@ -121,6 +122,7 @@ function mountApp(options = {}) {
   const policy = require('../../js/policy-tracker.js');
   const department = require('../../js/department.js');
   const fixtures = require('../../data/fixtures.js');
+  const thermalLab = options.noLab ? null : require('../../js/thermal-lab.js');
 
   const els = {};
   const getEl = (id) => {
@@ -181,6 +183,7 @@ function mountApp(options = {}) {
     body: new FakeEl('body'),
     getElementById: (id) => getEl(id),
     createElement: (tag) => new FakeEl(tag),
+    createElementNS: (ns, tag) => new FakeEl(tag),
     createTextNode: (str) => ({ textContent: String(str) }),
     querySelector: (sel) => {
       if (sel === 'input[name="fixture"]:checked') {
@@ -195,12 +198,22 @@ function mountApp(options = {}) {
   };
 
   const blobUrls = [];
+  const clipboardWrites = [];
   const window = {
     document,
     StemergentForecast: engine,
     StemergentPolicy: policy,
     StemergentDepartment: department,
     StemergentFixtures: fixtures,
+    location: { hash: typeof options.hash === 'string' ? options.hash : '', href: 'http://localhost/' },
+    navigator: {
+      clipboard: {
+        writeText: (text) => {
+          clipboardWrites.push(String(text));
+          return { then: (fn) => { fn(); return { catch: () => ({}) }; }, catch: () => ({}) };
+        }
+      }
+    },
     localStorage: options.noStorage ? undefined : {
       getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
       setItem: (k, v) => { store[k] = String(v); },
@@ -220,6 +233,16 @@ function mountApp(options = {}) {
       revokeObjectURL: (url) => {
         blobUrls.forEach((b) => { if (b.url === url) b.revoked = true; });
       }
+    }
+  };
+  if (thermalLab) {
+    window.StemergentThermalLab = thermalLab;
+  }
+  window.history = {
+    replaceState: (s, t, url) => {
+      const u = String(url);
+      const idx = u.indexOf('#');
+      window.location.hash = idx === -1 ? '' : u.slice(idx);
     }
   };
   window.window = window;
@@ -276,7 +299,10 @@ function mountApp(options = {}) {
     engine,
     policy,
     department,
-    fixtures
+    fixtures,
+    lab: thermalLab,
+    clipboardWrites,
+    location: window.location
   };
 }
 
