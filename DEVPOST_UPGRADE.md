@@ -98,6 +98,11 @@ years below 100 into the 1900s, letting impossible dates pass validation. `tierF
 tier for non finite readings. CSV notes beginning with a formula character could be evaluated by
 spreadsheet software. A NaN anchor temperature could flow into ribbon colors. All of these are
 closed, and `validateObservations` now refuses malformed series before any rendering happens.
+This hardening round also closed four state and boundary defects: the strict bookmark decoder
+accepted non canonical base64url trailing bits, custom envelope grids could emit coordinates
+outside their declared maxima, the safety brief cache key omitted the observation content it
+depended on, and tracker verification mixed supplied records with stored summary state while
+malformed rows could throw.
 
 ## Challenges
 
@@ -148,9 +153,9 @@ node --test tests/*.test.js  # same suite without npm
 npm run verify      # syntax checks followed by the full suite
 ```
 
-**Reproduced result: 385 tests, 385 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
+**Reproduced result: 389 tests, 389 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
 source, tests, support files, documentation, media metadata, and rendered demo samples. It also
-runs `node --check` on all 20 JavaScript files.
+runs `node --check` on all 21 JavaScript files.
 
 Exact per file counts:
 
@@ -164,12 +169,12 @@ Exact per file counts:
 | `tests/department-isolation.test.js` | 4 |
 | `tests/engine.test.js` | 6 |
 | `tests/dom-smoke.test.js` | 29 |
-| `tests/regressions.test.js` | 40 |
+| `tests/regressions.test.js` | 41 |
 | `tests/diagnostics.test.js` | 29 |
 | `tests/hygiene.test.js` | 16 |
 | `tests/hardening.test.js` | 35 |
-| `tests/thermal-lab.test.js` | 148 |
-| **Total** | **385** |
+| `tests/thermal-lab.test.js` | 151 |
+| **Total** | **389** |
 
 Exact reproduced values asserted by the tests:
 

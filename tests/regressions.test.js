@@ -458,6 +458,24 @@ test('tracker.verify catches a tampered record tier and a tampered verdict', () 
   assert.equal(records.length, 1);
 });
 
+test('REGRESSION: verify assesses supplied records independently of stored state', () => {
+  const source = policy.createTracker();
+  source.addDecision({ date: '2026-06-01', activity: 'Practice', heatIndexF: 95, decision: 'Moved Indoors' });
+  source.addDecision({ date: '2026-06-02', activity: 'Practice', heatIndexF: 108, decision: 'Moved Indoors' });
+
+  const independent = policy.createTracker();
+  independent.addDecision({ date: '2026-07-01', activity: 'Other season', heatIndexF: 84, decision: 'Full Outdoor Activity' });
+  const report = independent.verify(source.getDecisions(), source.getEscalations());
+  assert.equal(report.allPassed, true);
+  assert.equal(report.decisionCount, 2);
+  assert.equal(report.escalationCount, 1);
+  assert.ok(report.checks.some((check) => check.name === 'Summary counts match records' && check.passed));
+
+  let malformedReport = null;
+  assert.doesNotThrow(() => { malformedReport = independent.verify([null], [null]); });
+  assert.equal(malformedReport.allPassed, false);
+});
+
 test('replaceDecisions reports how many malformed persisted rows it skipped', () => {
   const tracker = policy.createTracker();
   const count = tracker.replaceDecisions([

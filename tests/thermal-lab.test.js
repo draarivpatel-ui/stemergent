@@ -225,6 +225,18 @@ test('decodeLabHash: null on bad base64url characters', () => {
   assert.equal(lab.decodeLabHash('#se=AB+C', ALLOWED), null);
 });
 
+test('REGRESSION: decodeLabHash rejects non-canonical base64url trailing bits', () => {
+  const hash = encodeState('summer', 12, 'adaptive', 'lab');
+  assert.equal(hash.endsWith('Q'), true, 'the fixture hash ends in a canonical partial quantum');
+  const nonCanonical = hash.slice(0, -1) + 'R';
+  assert.notEqual(nonCanonical, hash);
+  assert.equal(lab.decodeLabHash(nonCanonical, ALLOWED), null);
+  assert.equal(lab.base64UrlDecode('YR'), null, 'one byte encodings must zero the unused four bits');
+  assert.equal(lab.base64UrlDecode('YWF'), null, 'two byte encodings must zero the unused two bits');
+  assert.deepEqual(lab.base64UrlDecode('YQ'), [97]);
+  assert.deepEqual(lab.base64UrlDecode('YWE'), [97, 97]);
+});
+
 test('decodeLabHash: null on base64 of non-JSON text', () => {
   assert.equal(lab.decodeLabHash('#se=' + b64('hello world'), ALLOWED), null);
 });
@@ -428,6 +440,20 @@ test('heatEnvelope: custom grid honored', () => {
   const env = lab.heatEnvelope({ tMin: 80, tMax: 90, tStep: 2, rMin: 40, rMax: 60, rStep: 5 });
   assert.deepEqual(env.temps, [80, 82, 84, 86, 88, 90]);
   assert.deepEqual(env.rhs, [40, 45, 50, 55, 60]);
+});
+
+test('REGRESSION: envelope grids never exceed declared maxima when steps do not divide them', () => {
+  const heat = lab.heatEnvelope({ tMin: 70, tMax: 76, tStep: 4, rMin: 10, rMax: 17, rStep: 4 });
+  assert.deepEqual(heat.temps, [70, 74]);
+  assert.deepEqual(heat.rhs, [10, 14]);
+  assert.ok(heat.temps.every((t) => t <= heat.domain.tMax));
+  assert.ok(heat.rhs.every((rh) => rh <= heat.domain.rMax));
+
+  const cold = lab.coldEnvelope({ tMin: 0, tMax: 6, tStep: 4, wMin: 3, wMax: 9, wStep: 4 });
+  assert.deepEqual(cold.temps, [0, 4]);
+  assert.deepEqual(cold.winds, [3, 7]);
+  assert.ok(cold.temps.every((t) => t <= cold.domain.tMax));
+  assert.ok(cold.winds.every((wind) => wind <= cold.domain.wMax));
 });
 
 test('heatEnvelope: hostile options fail closed', () => {
@@ -861,6 +887,21 @@ test('cachedSafetyBrief: returns the identical object on repeat calls', () => {
   const a = lab.cachedSafetyBrief(fixture, fixture.observations, { hours: 12, schedule: 'adaptive' });
   const b = lab.cachedSafetyBrief(fixture, fixture.observations, { hours: 12, schedule: 'adaptive' });
   assert.equal(a, b);
+});
+
+test('REGRESSION: cachedSafetyBrief does not reuse a brief across changed observations', () => {
+  const fixture = { ...fixtures.summer };
+  const original = fixtures.summer.observations.map((obs) => ({ ...obs }));
+  const altered = fixtures.summer.observations.map((obs) => ({ ...obs }));
+  altered[altered.length - 1].temperatureF += 1;
+
+  const first = lab.cachedSafetyBrief(fixture, original, { hours: 12, schedule: 'adaptive' });
+  const second = lab.cachedSafetyBrief(fixture, altered, { hours: 12, schedule: 'adaptive' });
+  assert.ok(first.ok);
+  assert.ok(second.ok);
+  assert.notEqual(second, first);
+  assert.notEqual(second.brief.digest, first.brief.digest);
+  assert.equal(second.brief.fixture.observationCount, altered.length);
 });
 
 test('cachedSafetyBrief: different states produce different digests', () => {

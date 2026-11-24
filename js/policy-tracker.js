@@ -329,31 +329,42 @@
       return count;
     }
 
-    function tierCounts() {
-      var counts = {};
+    function field(record, key) {
+      return record && typeof record === 'object' ? record[key] : undefined;
+    }
+
+    function tierCounts(records) {
+      var counts = Object.create(null);
       TIERS.forEach(function (t) { counts[t.name] = 0; });
-      decisions.forEach(function (d) { counts[d.tier] = (counts[d.tier] || 0) + 1; });
+      records.forEach(function (d) {
+        var tier = field(d, 'tier');
+        counts[tier] = (counts[tier] || 0) + 1;
+      });
       return counts;
     }
 
-    function getSummary() {
-      var flagged = decisions.filter(function (d) { return d.compliance === 'Needs Review'; }).length;
-      var dates = decisions.map(function (d) { return d.date; }).sort();
-      var counts = tierCounts();
-      var highestRank = decisions.reduce(function (max, d) {
-        var tier = isValidReading(d.heatIndexF) ? tierFor(d.heatIndexF) : null;
+    function summarizeRecords(records, escalationCount) {
+      var flagged = records.filter(function (d) { return field(d, 'compliance') === 'Needs Review'; }).length;
+      var dates = records.map(function (d) { return field(d, 'date'); }).filter(isValidDate).sort();
+      var highestRank = records.reduce(function (max, d) {
+        var reading = field(d, 'heatIndexF');
+        var tier = isValidReading(reading) ? tierFor(reading) : null;
         return tier ? Math.max(max, tier.rank) : max;
       }, 0);
       return {
-        decisionCount: decisions.length,
-        tierCounts: counts,
-        escalationCount: escalations.length,
+        decisionCount: records.length,
+        tierCounts: tierCounts(records),
+        escalationCount: escalationCount,
         flaggedCount: flagged,
-        compliantCount: decisions.length - flagged,
+        compliantCount: records.length - flagged,
         highestTier: TIERS[highestRank].name,
         firstDate: dates.length ? dates[0] : null,
         lastDate: dates.length ? dates[dates.length - 1] : null
       };
+    }
+
+    function getSummary() {
+      return summarizeRecords(decisions, escalations.length);
     }
 
     function exportCsv() {
@@ -406,52 +417,65 @@
       }
 
       var tiersConsistent = recs.every(function (d) {
-        var tier = isValidReading(d.heatIndexF) ? tierFor(d.heatIndexF) : null;
-        return Number.isInteger(d.tierRank) && d.tierRank >= 0 && d.tierRank < TIERS.length
-          && tier && tier.name === d.tier && tier.rank === d.tierRank;
+        var reading = field(d, 'heatIndexF');
+        var tierRank = field(d, 'tierRank');
+        var tier = isValidReading(reading) ? tierFor(reading) : null;
+        return Number.isInteger(tierRank) && tierRank >= 0 && tierRank < TIERS.length
+          && tier && tier.name === field(d, 'tier') && tier.rank === tierRank;
       });
       check('Every record tier matches its reading', tiersConsistent,
         recs.length + ' records checked against tier bands');
 
       var verdictsConsistent = recs.every(function (d) {
-        if (DECISIONS.indexOf(d.decision) === -1) { return false; }
-        var verdict = validateDecision(d.tier, d.decision);
-        return (verdict.compliant ? 'Compliant' : 'Needs Review') === d.compliance
-          && verdict.reason === d.reason
-          && verdict.message === d.message;
+        var decision = field(d, 'decision');
+        if (DECISIONS.indexOf(decision) === -1) { return false; }
+        var verdict = validateDecision(field(d, 'tier'), decision);
+        return (verdict.compliant ? 'Compliant' : 'Needs Review') === field(d, 'compliance')
+          && verdict.reason === field(d, 'reason')
+          && verdict.message === field(d, 'message');
       });
       check('Every compliance verdict recomputes', verdictsConsistent,
         verdictsConsistent ? 'all verdicts agree with the rules' : 'a verdict disagrees with the rules');
 
-      var idsUnique = new Set(recs.map(function (d) { return d.id; })).size === recs.length;
+      var idsUnique = new Set(recs.map(function (d) { return field(d, 'id'); })).size === recs.length;
       check('Decision ids are unique', idsUnique, recs.length + ' ids');
 
-      var datesValid = recs.every(function (d) { return isValidDate(d.date); });
+      var datesValid = recs.every(function (d) { return isValidDate(field(d, 'date')); });
       check('Every date is a real calendar day', datesValid,
         datesValid ? 'all dates pass the four digit year probe' : 'an invalid date is stored');
 
+      function dateForSort(record) {
+        var date = field(record, 'date');
+        return typeof date === 'string' ? date : '';
+      }
+      function sequenceForSort(record) {
+        var sequence = field(record, 'sequence');
+        return typeof sequence === 'number' && Number.isFinite(sequence) ? sequence : 0;
+      }
       var ordered = recs.slice().sort(function (a, b) {
-        if (a.date !== b.date) { return a.date < b.date ? -1 : 1; }
-        return a.sequence - b.sequence;
+        var aDate = dateForSort(a);
+        var bDate = dateForSort(b);
+        if (aDate !== bDate) { return aDate < bDate ? -1 : 1; }
+        return sequenceForSort(a) - sequenceForSort(b);
       });
       var jumps = [];
       for (var i = 1; i < ordered.length; i++) {
-        var from = tierByName(ordered[i - 1].tier);
-        var to = tierByName(ordered[i].tier);
+        var from = tierByName(field(ordered[i - 1], 'tier'));
+        var to = tierByName(field(ordered[i], 'tier'));
         if (from && to && to.rank > from.rank) {
-          jumps.push(ordered[i].date + ':' + from.name + '>' + to.name);
+          jumps.push(field(ordered[i], 'date') + ':' + from.name + '>' + to.name);
         }
       }
       var escalationsConsistent = jumps.length === esc.length
         && jumps.every(function (j, idx) {
           var e = esc[idx];
-          return j === e.date + ':' + e.from + '>' + e.to;
+          return j === field(e, 'date') + ':' + field(e, 'from') + '>' + field(e, 'to');
         });
       check('Escalation history matches date ordered jumps', escalationsConsistent,
         jumps.length + ' jumps found, ' + esc.length + ' recorded');
 
-      var summary = getSummary();
-      var flaggedInList = recs.filter(function (d) { return d.compliance === 'Needs Review'; }).length;
+      var summary = Array.isArray(records) ? summarizeRecords(recs, esc.length) : getSummary();
+      var flaggedInList = recs.filter(function (d) { return field(d, 'compliance') === 'Needs Review'; }).length;
       check('Summary counts match records', summary.decisionCount === recs.length
         && summary.flaggedCount === flaggedInList,
         summary.decisionCount + ' decisions, ' + summary.flaggedCount + ' flagged');

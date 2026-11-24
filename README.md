@@ -103,6 +103,13 @@ rather than from the inputs.
   and message, and input fields are length and domain bounded at the module boundary.
 - The discussion builder tolerates sparse or anchor free forecasts instead of throwing.
 - CSV formula injection checks the first non whitespace character, not just position zero.
+- Strict base64url decoding rejects non canonical trailing bits in final partial quanta.
+- Custom envelope grids never emit coordinates beyond their declared maxima when a step does not
+  divide the range evenly.
+- Safety brief cache keys include the fixture label and every consumed observation field, so
+  changed input cannot reuse a stale digest payload.
+- Tracker verification summarizes supplied record sets independently of stored tracker state and
+  fails malformed rows without throwing.
 
 ## Honest limits
 
@@ -153,9 +160,9 @@ npm run verify      # syntax checks followed by the full test suite
 node --test tests/*.test.js  # same suite without npm
 ```
 
-Reproduced on Node v26.8.1: **385 tests, 385 pass, 0 fail, 0 skipped**. The hygiene suite scans all
+Reproduced on Node v26.8.1: **389 tests, 389 pass, 0 fail, 0 skipped**. The hygiene suite scans all
 source, tests, documentation, support files, media metadata, and rendered demo samples. Syntax
-checks cover all 20 JavaScript files.
+checks cover all 21 JavaScript files.
 
 | Test file | Tests | Focus |
 | --- | --- | --- |
@@ -167,11 +174,11 @@ checks cover all 20 JavaScript files.
 | `tests/department-isolation.test.js` | 4 | The isolated module boundary |
 | `tests/engine.test.js` | 6 | Cross module pipeline, diagnostics, refusal reasons |
 | `tests/dom-smoke.test.js` | 29 | Static markup, accessibility wiring, interactive runtime |
-| `tests/regressions.test.js` | 40 | Named regressions for every audited defect |
+| `tests/regressions.test.js` | 41 | Named regressions for every audited defect |
 | `tests/diagnostics.test.js` | 29 | Formula vectors and tamper detection on both verification systems |
 | `tests/hygiene.test.js` | 16 | Dashes, hype vocabulary, PII, docs accuracy, syntax checks |
 | `tests/hardening.test.js` | 35 | CSP contract, no inline styles, wind verbs, formula injection, storage resilience, adversarial regressions |
-| `tests/thermal-lab.test.js` | 148 | SHA-256 vectors, hash codec, comparator, envelopes, brief exports, lab DOM wiring |
+| `tests/thermal-lab.test.js` | 151 | SHA-256 vectors, hash codec, comparator, envelopes, brief exports, lab DOM wiring |
 
 Exact reproduced values used as assertions: `heatIndex(96, 65) = 121`, `windChill(20, 20) = 4.2`,
 `windChill(20, 3) = 15.7`, `heatIndex(80, 20) = 79`, `relativeHumidity(100, 75) = 45.1782`,

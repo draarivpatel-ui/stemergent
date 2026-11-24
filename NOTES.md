@@ -62,6 +62,14 @@ no emoji icons, and no hype vocabulary in the interface (verified by scan).
 - Forecast table, peak, ribbon descriptions, and discussion labels include local dates across midnight.
 - Cells read "Not defined" when a formula is outside its validity window, not "None".
 - Forecast and tracker verification panels expose independent recomputation checks.
+- Strict base64url decoding rejects non canonical trailing bits instead of accepting multiple
+  encodings for one bookmark payload.
+- Custom heat and cold envelope grids stay inside their declared maxima when steps do not divide
+  the range evenly.
+- The safety brief cache keys include consumed observation values and fixture metadata, so changed
+  input cannot reuse a stale digest payload.
+- Tracker verification summarizes supplied record sets independently and fails malformed rows
+  without throwing.
 
 ## Test Results (Reproduced Counts)
 
@@ -77,16 +85,16 @@ no emoji icons, and no hype vocabulary in the interface (verified by scan).
 | tests/department-isolation.test.js | 4 |
 | tests/engine.test.js | 6 |
 | tests/dom-smoke.test.js | 29 |
-| tests/regressions.test.js | 40 |
+| tests/regressions.test.js | 41 |
 | tests/diagnostics.test.js | 29 |
 | tests/hygiene.test.js | 16 |
 | tests/hardening.test.js | 35 |
-| tests/thermal-lab.test.js | 148 |
-| **Total** | **385 tests, 385 pass, 0 fail, 0 skipped** |
+| tests/thermal-lab.test.js | 151 |
+| **Total** | **389 tests, 389 pass, 0 fail, 0 skipped** |
 
 The hygiene suite scans all source, tests, support files, documentation, media metadata, and
 rendered demo samples. The application has no dependencies; media checks use locally installed
-FFmpeg, ffprobe, and Tesseract. `npm run check` runs `node --check` on all 20
+FFmpeg, ffprobe, and Tesseract. `npm run check` runs `node --check` on all 21
 JavaScript files; `npm run verify` runs the checks and then the suite. Heat index and wind chill
 expected values were derived from the published formulas, including the NWS worked example
 (96 F at 65 percent gives 121) and the NWS chart case (20 F at 20 mph gives 4.2). The forecast

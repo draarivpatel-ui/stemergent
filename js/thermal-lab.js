@@ -95,6 +95,20 @@
     return typeof value === 'number' && Number.isFinite(value);
   }
 
+  /* Stepped grid coordinates bounded by max. The small epsilon absorbs
+     binary floating point noise only; it never admits a coordinate beyond max. */
+  function steppedRange(min, max, step) {
+    var intervals = Math.floor((max - min) / step + 1e-9);
+    var values = [];
+    for (var i = 0; i <= intervals; i++) {
+      var value = Math.round((min + i * step) * 1e6) / 1e6;
+      if (value <= max) {
+        values.push(value);
+      }
+    }
+    return values;
+  }
+
   function hasOwn(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
   }
@@ -230,12 +244,12 @@
     var rem = text.length - i;
     if (rem === 2) {
       var a = B64_REVERSE[text.charAt(i)], b = B64_REVERSE[text.charAt(i + 1)];
-      if (a === undefined || b === undefined) { return null; }
+      if (a === undefined || b === undefined || (b & 15) !== 0) { return null; }
       bytes.push(((a << 6) | b) >> 4);
     } else if (rem === 3) {
       var x = B64_REVERSE[text.charAt(i)], y = B64_REVERSE[text.charAt(i + 1)],
         z = B64_REVERSE[text.charAt(i + 2)];
-      if (x === undefined || y === undefined || z === undefined) { return null; }
+      if (x === undefined || y === undefined || z === undefined || (z & 3) !== 0) { return null; }
       var m = (x << 12) | (y << 6) | z;
       bytes.push((m >> 10) & 255, (m >> 2) & 255);
     }
@@ -638,14 +652,8 @@
       || (tMax - tMin) / tStep > 500 || (rMax - rMin) / rStep > 500) {
       return null;
     }
-    var temps = [];
-    for (var t = tMin; t <= tMax + tStep / 2; t += tStep) {
-      temps.push(Math.round(t * 1e6) / 1e6);
-    }
-    var rhs = [];
-    for (var r = rMin; r <= rMax + rStep / 2; r += rStep) {
-      rhs.push(Math.round(r * 1e6) / 1e6);
-    }
+    var temps = steppedRange(tMin, tMax, tStep);
+    var rhs = steppedRange(rMin, rMax, rStep);
     var rows = rhs.map(function (rh) {
       return {
         rh: rh,
@@ -697,14 +705,8 @@
       || (tMax - tMin) / tStep > 500 || (wMax - wMin) / wStep > 500) {
       return null;
     }
-    var temps = [];
-    for (var t = tMin; t <= tMax + tStep / 2; t += tStep) {
-      temps.push(Math.round(t * 1e6) / 1e6);
-    }
-    var winds = [];
-    for (var w = wMin; w <= wMax + wStep / 2; w += wStep) {
-      winds.push(Math.round(w * 1e6) / 1e6);
-    }
+    var temps = steppedRange(tMin, tMax, tStep);
+    var winds = steppedRange(wMin, wMax, wStep);
     return {
       temps: temps,
       winds: winds,
@@ -736,8 +738,47 @@
     return '{' + parts.join(',') + '}';
   }
 
-  function briefCacheKey(fixtureKey, hours, scheduleKey) {
-    return fixtureKey + ':' + hours + ':' + scheduleKey;
+  function cacheScalar(value) {
+    if (typeof value === 'string') { return 'string:' + JSON.stringify(value); }
+    if (typeof value === 'number') { return 'number:' + String(value); }
+    if (typeof value === 'boolean') { return 'boolean:' + String(value); }
+    if (value === null) { return 'null'; }
+    if (value === undefined) { return 'undefined'; }
+    return typeof value;
+  }
+
+  /* Fingerprints only the observation fields the forecast consumes. Scalar
+     tagging avoids recursive object walks, so hostile extra properties cannot
+     turn cache lookup itself into a failure. */
+  function observationsFingerprint(observations) {
+    if (!Array.isArray(observations)) { return 'not-array'; }
+    var rows = [];
+    for (var i = 0; i < observations.length; i++) {
+      var obs = observations[i];
+      if (!obs || typeof obs !== 'object' || Array.isArray(obs)) {
+        rows.push('invalid-observation');
+        continue;
+      }
+      rows.push([
+        obs.time,
+        obs.temperatureF,
+        obs.dewPointF,
+        obs.windSpeedMph,
+        obs.windDirection,
+        obs.cloudCoverPercent
+      ].map(cacheScalar).join(','));
+    }
+    return sha256Hex(rows.join('\n'));
+  }
+
+  function briefCacheKey(fixtureKey, fixtureLabel, hours, scheduleKey, observations) {
+    return sha256Hex([
+      cacheScalar(fixtureKey),
+      cacheScalar(fixtureLabel),
+      cacheScalar(hours),
+      cacheScalar(scheduleKey),
+      observationsFingerprint(observations)
+    ].join('|'));
   }
 
   function cacheBrief(key, brief) {
@@ -863,8 +904,9 @@
     options = options || {};
     var hours = options.hours === undefined ? 12 : options.hours;
     var scheduleKey = typeof options.schedule === 'string' ? options.schedule : 'adaptive';
-    var fixtureKey = fixture && typeof fixture.key === 'string' ? fixture.key : 'unknown';
-    var key = briefCacheKey(fixtureKey, hours, scheduleKey);
+    var fixtureKey = fixture && typeof fixture.key === 'string' ? fixture.key : undefined;
+    var fixtureLabel = fixture && typeof fixture.label === 'string' ? fixture.label : undefined;
+    var key = briefCacheKey(fixtureKey, fixtureLabel, hours, scheduleKey, observations);
     if (hasOwn(briefCache, key)) {
       return briefCache[key];
     }
