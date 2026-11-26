@@ -160,7 +160,7 @@ npm run verify      # syntax checks followed by the full test suite
 node --test tests/*.test.js  # same suite without npm
 ```
 
-Reproduced on Node v26.8.1: **389 tests, 389 pass, 0 fail, 0 skipped**. The hygiene suite scans all
+Reproduced on Node v26.8.1: **391 tests, 391 pass, 0 fail, 0 skipped**. The hygiene suite scans all
 source, tests, documentation, support files, media metadata, and rendered demo samples. Syntax
 checks cover all 21 JavaScript files.
 
@@ -173,7 +173,7 @@ checks cover all 21 JavaScript files.
 | `tests/department.test.js` | 18 | Departments, roles, calendars, snapshot round trip |
 | `tests/department-isolation.test.js` | 4 | The isolated module boundary |
 | `tests/engine.test.js` | 6 | Cross module pipeline, diagnostics, refusal reasons |
-| `tests/dom-smoke.test.js` | 29 | Static markup, accessibility wiring, interactive runtime |
+| `tests/dom-smoke.test.js` | 31 | Static markup, accessibility wiring, interactive runtime |
 | `tests/regressions.test.js` | 41 | Named regressions for every audited defect |
 | `tests/diagnostics.test.js` | 29 | Formula vectors and tamper detection on both verification systems |
 | `tests/hygiene.test.js` | 16 | Dashes, hype vocabulary, PII, docs accuracy, syntax checks |

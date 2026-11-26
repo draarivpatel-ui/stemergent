@@ -551,3 +551,18 @@ test('Runtime: live region announces the forecast result and decision outcome', 
   getEl('decision-form').fire('submit');
   assert.ok(liveMessages.some((m) => /Decision logged at Extreme Caution/.test(m)));
 });
+
+test('Static markup: no generic div carries a prohibited author name', () => {
+  const HTML = readProject('index.html');
+  const offenders = [...HTML.matchAll(/<div\b[^>]*>/g)]
+    .map((match) => match[0])
+    .filter((tag) => /\baria-label=|\baria-labelledby=/.test(tag))
+    .filter((tag) => !/\brole=/.test(tag));
+  assert.deepEqual(offenders, [], 'a roleless div has a name that assistive tech drops');
+});
+
+test('Static markup: provenance plates and the decision feedback panel are named groups', () => {
+  const HTML = readProject('index.html');
+  assert.equal((HTML.match(/<div class="status-plate" role="group" aria-label="/g) || []).length, 4);
+  assert.match(HTML, /id="decision-feedback" role="group" aria-live="polite" aria-labelledby="feedback-heading"/);
+});

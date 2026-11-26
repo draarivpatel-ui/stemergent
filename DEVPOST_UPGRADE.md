@@ -153,7 +153,7 @@ node --test tests/*.test.js  # same suite without npm
 npm run verify      # syntax checks followed by the full suite
 ```
 
-**Reproduced result: 389 tests, 389 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
+**Reproduced result: 391 tests, 391 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
 source, tests, support files, documentation, media metadata, and rendered demo samples. It also
 runs `node --check` on all 21 JavaScript files.
 
@@ -168,7 +168,7 @@ Exact per file counts:
 | `tests/department.test.js` | 18 |
 | `tests/department-isolation.test.js` | 4 |
 | `tests/engine.test.js` | 6 |
-| `tests/dom-smoke.test.js` | 29 |
+| `tests/dom-smoke.test.js` | 31 |
 | `tests/regressions.test.js` | 41 |
 | `tests/diagnostics.test.js` | 29 |
 | `tests/hygiene.test.js` | 16 |
