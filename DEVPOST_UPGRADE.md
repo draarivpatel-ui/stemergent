@@ -174,7 +174,7 @@ Exact per file counts:
 | `tests/hygiene.test.js` | 16 |
 | `tests/hardening.test.js` | 35 |
 | `tests/thermal-lab.test.js` | 151 |
-| **Total** | **389** |
+| **Total** | **391** |
 
 Exact reproduced values asserted by the tests:
 

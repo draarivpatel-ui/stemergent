@@ -126,7 +126,7 @@ verification passes 6 of 6 on a clean season file.
   every escalation across the season, verifies the season file, and exports it as CSV or JSON.
 - An isolated Department module with its own boundary document and test group: departments,
   roles, and season calendars in a sealed, dependency free file.
-- A test suite of 385 passing tests covering published NWS worked examples, tier boundaries,
+- A test suite of 391 passing tests covering published NWS worked examples, tier boundaries,
   escalation ordering, interactive DOM rendering, named regressions for every audited defect,
   tamper detection on both verification systems, SHA-256 vectors, the bookmark codec, and the
   lab comparator and exporters.
