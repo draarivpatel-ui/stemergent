@@ -208,8 +208,12 @@
    * prefix is visible and documented, not a silent data change.
    */
   function csvEscape(field) {
-    var s = String(field === null || field === undefined ? '' : field);
-    if (/^\s*[=+\-@\t\r]/.test(s)) {
+    if (field === null || field === undefined) return '';
+    if (typeof field === 'number') return Number.isFinite(field) ? String(field) : '';
+    var s = String(field);
+    var lead = (s.match(/^[\s\p{Cc}\p{Cf}\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]*/u) || [''])[0];
+    var rest = s.slice(lead.length);
+    if (lead.length > 0 || /^[=+\-@]/.test(rest)) {
       s = "'" + s;
     }
     if (/[",\n\r]/.test(s)) {

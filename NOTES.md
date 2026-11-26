@@ -90,7 +90,8 @@ no emoji icons, and no hype vocabulary in the interface (verified by scan).
 | tests/hygiene.test.js | 16 |
 | tests/hardening.test.js | 35 |
 | tests/thermal-lab.test.js | 151 |
-| **Total** | **391 tests, 391 pass, 0 fail, 0 skipped** |
+| tests/batch5-security.test.js | 1 |
+| **Total** | **392 tests, 392 pass, 0 fail, 0 skipped** |
 
 The hygiene suite scans all source, tests, support files, documentation, media metadata, and
 rendered demo samples. The application has no dependencies; media checks use locally installed

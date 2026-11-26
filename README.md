@@ -160,7 +160,7 @@ npm run verify      # syntax checks followed by the full test suite
 node --test tests/*.test.js  # same suite without npm
 ```
 
-Reproduced on Node v26.8.1: **391 tests, 391 pass, 0 fail, 0 skipped**. The hygiene suite scans all
+Reproduced on Node v26.8.1: **392 tests, 392 pass, 0 fail, 0 skipped**. The hygiene suite scans all
 source, tests, documentation, support files, media metadata, and rendered demo samples. Syntax
 checks cover all 21 JavaScript files.
 
@@ -179,6 +179,7 @@ checks cover all 21 JavaScript files.
 | `tests/hygiene.test.js` | 16 | Dashes, hype vocabulary, PII, docs accuracy, syntax checks |
 | `tests/hardening.test.js` | 35 | CSP contract, no inline styles, wind verbs, formula injection, storage resilience, adversarial regressions |
 | `tests/thermal-lab.test.js` | 151 | SHA-256 vectors, hash codec, comparator, envelopes, brief exports, lab DOM wiring |
+| `tests/batch5-security.test.js` | 1 | Batch 5 invisible-prefix CSV formula hardening |
 
 Exact reproduced values used as assertions: `heatIndex(96, 65) = 121`, `windChill(20, 20) = 4.2`,
 `windChill(20, 3) = 15.7`, `heatIndex(80, 20) = 79`, `relativeHumidity(100, 75) = 45.1782`,
@@ -199,7 +200,7 @@ js/thermal-lab.js           Schedule comparator, envelopes, SHA-256 brief, hash 
 js/app.js                   UI wiring; the only place modules meet
 data/fixtures.js            Labeled synthetic fixtures
 tests/support/fake-dom.js   Small DOM double for interactive wiring tests
-tests/                      node:test suite, thirteen test files
+tests/                      node:test suite, fourteen test files
 DEVPOST_UPGRADE.md          Project writeup with reproduced verification values
 DEPARTMENT.md               Department module boundary document
 NOTES.md                    Build notes and honest caveats
