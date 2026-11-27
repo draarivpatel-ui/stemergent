@@ -784,6 +784,26 @@ test('evaluateSchedule: safe windows mark contiguous safe runs', () => {
   assert.equal(row.fullActivityHours, 1);
 });
 
+test('REGRESSION: safe windows break instead of spanning overnight practice gaps', () => {
+  function onDay(day, hh, hi) {
+    const hour = mkHour(hh, hi);
+    hour.time = hour.time.replace('2026-06-15', '2026-06-' + String(day).padStart(2, '0'));
+    return hour;
+  }
+  const hours = [];
+  for (const day of [15, 16]) {
+    for (const hh of [6, 7, 8, 9]) hours.push(onDay(day, hh, 70));
+  }
+  const sched = { key: 'early-morning', label: 'Early', startHour: 6, adaptive: false, summary: 's' };
+  const row = lab.evaluateSchedule(hours, sched);
+  assert.equal(row.scheduledHours, 4);
+  assert.equal(row.fullActivityHours, 4);
+  assert.equal(row.safeWindows.length, 2);
+  assert.deepEqual(row.safeWindows.map((win) => win.hours), [2, 2]);
+  assert.equal(row.safeWindows[0].endTime, hours[1].time);
+  assert.equal(row.safeWindows[1].startTime, hours[4].time);
+});
+
 /* ------------------------------------------------------------------ */
 /* Apparent temperature helpers (4 tests)                             */
 /* ------------------------------------------------------------------ */
@@ -975,6 +995,17 @@ test('exportBriefCsv: formula injection gets single quote escaped', () => {
   }
 });
 
+test('REGRESSION: exportBriefCsv provenance cannot inject rows through control characters', () => {
+  const hostileKey = 'summer\n=1+1\r@cmd';
+  const result = lab.buildSafetyBrief({ key: hostileKey, label: 'Hostile fixture' },
+    fixtures.summer.observations, { hours: 6, schedule: 'adaptive' });
+  assert.equal(result.ok, true);
+  const csv = lab.exportBriefCsv(result.brief);
+  assert.equal(csv.includes('\n=1+1'), false);
+  assert.equal(csv.includes('\r@cmd'), false);
+  assert.ok(csv.split('\n')[2].startsWith('# fixture summer =1+1 @cmd |'));
+});
+
 test('exportBriefCsv: empty schedule writes honest placeholders', () => {
   const { brief } = briefFor('summer', 6, 'adaptive');
   const empty = brief.schedules.find((r) => r.scheduledHours === 0);
@@ -993,6 +1024,21 @@ test('exportBriefMarkdown: carries title, table and footer digest', () => {
   assert.ok(md.includes(brief.digest));
   assert.match(md, /Synthetic/);
   assert.match(md, /not official/i);
+});
+
+test('REGRESSION: exportBriefMarkdown neutralizes table, link, HTML, and block injection', () => {
+  const hostile = 'Bad | [x](javascript:alert(1)) <img src=x onerror=alert(1)>\n# injected';
+  const result = lab.buildSafetyBrief({ key: 'summer', label: hostile },
+    fixtures.summer.observations, { hours: 6, schedule: 'adaptive' });
+  assert.equal(result.ok, true);
+  const md = lab.exportBriefMarkdown(result.brief);
+  assert.ok(md.includes('Bad \\| \\[x\\](javascript:alert(1)) &lt;img src=x onerror=alert(1)&gt; # injected'));
+  assert.equal(md.includes('<img'), false);
+  assert.equal(/^# injected$/m.test(md), false);
+  const copy = JSON.parse(JSON.stringify(result.brief));
+  copy.schedules[0].label = 'row | break [link](https://example.invalid)';
+  const tableMd = lab.exportBriefMarkdown(copy);
+  assert.ok(tableMd.includes('row \\| break \\[link\\](https://example.invalid)'));
 });
 
 test('exportBrief*: null on malformed payloads', () => {

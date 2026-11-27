@@ -89,14 +89,14 @@ no emoji icons, and no hype vocabulary in the interface (verified by scan).
 | tests/diagnostics.test.js | 29 |
 | tests/hygiene.test.js | 16 |
 | tests/hardening.test.js | 35 |
-| tests/thermal-lab.test.js | 151 |
+| tests/thermal-lab.test.js | 154 |
 | tests/batch5-security.test.js | 1 |
 | tests/static-integrity.test.js | 5 |
-| **Total** | **397 tests, 397 pass, 0 fail, 0 skipped** |
+| **Total** | **400 tests, 400 pass, 0 fail, 0 skipped** |
 
 The hygiene suite scans all source, tests, support files, documentation, media metadata, and
 rendered demo samples. The application has no dependencies; media checks use locally installed
-FFmpeg, ffprobe, and Tesseract. `npm run check` runs `node --check` on all 21
+FFmpeg, ffprobe, and Tesseract. `npm run check` runs `node --check` on all 23
 JavaScript files; `npm run verify` runs the checks and then the suite. Heat index and wind chill
 expected values were derived from the published formulas, including the NWS worked example
 (96 F at 65 percent gives 121) and the NWS chart case (20 F at 20 mph gives 4.2). The forecast
@@ -128,7 +128,7 @@ verification passes 6 of 6 on a clean season file.
   every escalation across the season, verifies the season file, and exports it as CSV or JSON.
 - An isolated Department module with its own boundary document and test group: departments,
   roles, and season calendars in a sealed, dependency free file.
-- A test suite of 391 passing tests covering published NWS worked examples, tier boundaries,
+- A test suite of 400 passing tests covering published NWS worked examples, tier boundaries,
   escalation ordering, interactive DOM rendering, named regressions for every audited defect,
   tamper detection on both verification systems, SHA-256 vectors, the bookmark codec, and the
   lab comparator and exporters.

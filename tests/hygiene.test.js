@@ -190,11 +190,21 @@ test('hygiene: README, Devpost writeup, and NOTES report the exact declared test
     return { file, count: [...source.matchAll(/^test\s*\(/gm)].length };
   });
   const total = counts.reduce((sum, item) => sum + item.count, 0);
+  const jsFileCount = FILES.filter((file) => file.endsWith('.js')).length;
   for (const file of ['README.md', 'DEVPOST_UPGRADE.md', 'NOTES.md']) {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
     assert.match(text, new RegExp(total + ' tests, ' + total + ' pass, 0 fail'), file + ' must report the reproduced total');
     assert.match(text, /13 of 13/, file + ' must report forecast diagnostics');
     assert.match(text, /6 of 6|6 check/, file + ' must report tracker verification');
+    assert.match(text, new RegExp('all ' + jsFileCount + '\\s+JavaScript files'), file + ' has an outdated JavaScript file count');
+    for (const mention of text.matchAll(/(\d+) tests, \1 pass/g)) {
+      assert.equal(Number(mention[1]), total, file + ' has a contradictory reproduced total');
+    }
+    const suiteMention = /test suite of (\d+) passing tests/.exec(text);
+    if (suiteMention) assert.equal(Number(suiteMention[1]), total, file + ' has a stale summary test count');
+    if (file === 'README.md') {
+      assert.match(text, new RegExp(TEST_FILES.length + ' test files'), 'README.md has an outdated test file count');
+    }
     const rows = text.split('\n').filter((line) => line.startsWith('|'))
       .map((line) => line.split('|').map((cell) => cell.trim().replaceAll(String.fromCharCode(96), '')));
     for (const item of counts) {

@@ -523,6 +523,7 @@
     var jumps = 0;
     var safeRuns = [];
     var runStart = null;
+    var previousPracticeIndex = null;
 
     function closeRun(endIndex) {
       if (runStart !== null) {
@@ -533,6 +534,9 @@
 
     for (var p = 0; p < practice.length; p++) {
       var index = practice[p];
+      if (previousPracticeIndex !== null && index !== previousPracticeIndex + 1) {
+        closeRun(previousPracticeIndex);
+      }
       var hour = hours[index];
       var apparent = apparentForHour(hour);
       var rank = tierRankFor(apparent);
@@ -559,6 +563,7 @@
       } else {
         closeRun(practice[p - 1] !== undefined ? practice[p - 1] : index - 1);
       }
+      previousPracticeIndex = index;
     }
     closeRun(practice.length ? practice[practice.length - 1] : null);
 
@@ -954,6 +959,29 @@
     return JSON.stringify(payload, null, 2);
   }
 
+  /* Export comments and Markdown are single-line contexts. Control characters
+     cannot be allowed to create new spreadsheet rows or Markdown blocks. */
+  function singleLineExportText(value) {
+    if (value === null || value === undefined) { return ''; }
+    return String(value)
+      .replace(/[\r\n\u2028\u2029]+/g, ' ')
+      .replace(/[\p{Cc}\p{Cf}]/gu, '');
+  }
+
+  /* Escape the Markdown constructs that can turn data into a table break,
+     a link, raw HTML, or an image while leaving ordinary text readable. */
+  function markdownEscape(value) {
+    return singleLineExportText(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\\/g, '\\\\')
+      .replace(/`/g, '\\`')
+      .replace(/\[/g, '\\[')
+      .replace(/\]/g, '\\]')
+      .replace(/\|/g, '\\|');
+  }
+
   function exportBriefCsv(payload) {
     if (!payload || typeof payload !== 'object' || !Array.isArray(payload.schedules)) {
       return null;
@@ -961,11 +989,11 @@
     var esc = policy.csvEscape;
     var lines = [
       '# STEMergent safety envelope brief',
-      '# sha256 ' + String(payload.digest || ''),
-      '# fixture ' + String(payload.fixture && payload.fixture.key)
-        + ' | window ' + String(payload.window && payload.window.hoursRequested)
-        + ' h from ' + String(payload.window && payload.window.anchorTime)
-        + ' | selected ' + String(payload.selectedSchedule),
+      '# sha256 ' + singleLineExportText(payload.digest || ''),
+      '# fixture ' + singleLineExportText(payload.fixture && payload.fixture.key)
+        + ' | window ' + singleLineExportText(payload.window && payload.window.hoursRequested)
+        + ' h from ' + singleLineExportText(payload.window && payload.window.anchorTime)
+        + ' | selected ' + singleLineExportText(payload.selectedSchedule),
       '# synthetic fixture values only; unkeyed tamper detection digest, not a signature',
       '',
       [
@@ -1000,32 +1028,32 @@
     var lines = [
       '# STEMergent Safety Envelope Brief',
       '',
-      '- Fixture: ' + String(payload.fixture && payload.fixture.label)
-        + ' (' + String(payload.fixture && payload.fixture.key) + '), labeled synthetic.',
-      '- Window: ' + String(window_.hoursRequested) + ' hours from anchor '
-        + String(window_.anchorTime) + ' (UTC offset ' + String(window_.utcOffset) + ').',
-      '- Selected schedule: ' + String(payload.selectedSchedule) + '.',
-      '- Forecast diagnostics: ' + String(payload.diagnostics && payload.diagnostics.passCount)
-        + ' of ' + String(payload.diagnostics && payload.diagnostics.checkCount) + ' passed.',
-      '- ' + String(payload.note || ''),
+      '- Fixture: ' + markdownEscape(payload.fixture && payload.fixture.label)
+        + ' (' + markdownEscape(payload.fixture && payload.fixture.key) + '), labeled synthetic.',
+      '- Window: ' + markdownEscape(window_.hoursRequested) + ' hours from anchor '
+        + markdownEscape(window_.anchorTime) + ' (UTC offset ' + markdownEscape(window_.utcOffset) + ').',
+      '- Selected schedule: ' + markdownEscape(payload.selectedSchedule) + '.',
+      '- Forecast diagnostics: ' + markdownEscape(payload.diagnostics && payload.diagnostics.passCount)
+        + ' of ' + markdownEscape(payload.diagnostics && payload.diagnostics.checkCount) + ' passed.',
+      '- ' + markdownEscape(payload.note || ''),
       '',
       '| Schedule | Practice Hours | Compliant | Full Activity | Peak Apparent F | Lowest Apparent F | Worst Tier | Escalation Jumps | Safe Windows |',
       '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
     ];
     payload.schedules.forEach(function (row) {
-      lines.push('| ' + String(row.label)
-        + ' | ' + String(row.scheduledHours)
-        + ' | ' + String(row.compliantHours)
-        + ' | ' + String(row.fullActivityHours)
-        + ' | ' + (row.peakApparentF === null ? 'Not defined' : String(row.peakApparentF))
-        + ' | ' + (row.lowestApparentF === null ? 'Not defined' : String(row.lowestApparentF))
-        + ' | ' + (row.worstTier ? row.worstTier.name : 'None')
-        + ' | ' + String(row.escalationJumps)
-        + ' | ' + String(row.safeWindows.length)
+      lines.push('| ' + markdownEscape(row.label)
+        + ' | ' + markdownEscape(row.scheduledHours)
+        + ' | ' + markdownEscape(row.compliantHours)
+        + ' | ' + markdownEscape(row.fullActivityHours)
+        + ' | ' + (row.peakApparentF === null ? 'Not defined' : markdownEscape(row.peakApparentF))
+        + ' | ' + (row.lowestApparentF === null ? 'Not defined' : markdownEscape(row.lowestApparentF))
+        + ' | ' + markdownEscape(row.worstTier ? row.worstTier.name : 'None')
+        + ' | ' + markdownEscape(row.escalationJumps)
+        + ' | ' + markdownEscape(row.safeWindows && row.safeWindows.length)
         + ' |');
     });
     lines.push('');
-    lines.push('Digest (SHA-256, FIPS 180-4): `' + String(payload.digest || '') + '`');
+    lines.push('Digest (SHA-256, FIPS 180-4): `' + markdownEscape(payload.digest || '') + '`');
     lines.push('');
     return lines.join('\n');
   }
