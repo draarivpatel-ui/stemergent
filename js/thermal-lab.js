@@ -786,6 +786,19 @@
     ].join('|'));
   }
 
+  /* Cached briefs are shared by the fingerprint and every export. Deep
+     freezing keeps one caller's accidental edit from poisoning later uses. */
+  function deepFreeze(value, seen) {
+    if (!value || typeof value !== 'object') { return value; }
+    seen = seen || [];
+    if (seen.indexOf(value) !== -1) { return value; }
+    seen.push(value);
+    Object.keys(value).forEach(function (key) {
+      deepFreeze(value[key], seen);
+    });
+    return Object.freeze(value);
+  }
+
   function cacheBrief(key, brief) {
     if (!hasOwn(briefCache, key)) {
       briefCacheOrder.push(key);
@@ -794,8 +807,8 @@
         delete briefCache[drop];
       }
     }
-    briefCache[key] = brief;
-    return brief;
+    briefCache[key] = deepFreeze(brief);
+    return briefCache[key];
   }
 
   function buildSafetyBrief(fixture, observations, options) {

@@ -909,6 +909,20 @@ test('cachedSafetyBrief: returns the identical object on repeat calls', () => {
   assert.equal(a, b);
 });
 
+test('REGRESSION: cachedSafetyBrief deep freezes the shared payload against cache poisoning', () => {
+  const fixture = fixtures.summer;
+  const result = lab.cachedSafetyBrief(fixture, fixture.observations, { hours: 12, schedule: 'adaptive' });
+  assert.equal(result.ok, true);
+  const originalPeak = result.brief.schedules[0].peakApparentF;
+  assert.equal(Object.isFrozen(result.brief), true);
+  assert.equal(Object.isFrozen(result.brief.schedules), true);
+  assert.equal(Object.isFrozen(result.brief.schedules[0]), true);
+  assert.throws(() => { result.brief.schedules[0].peakApparentF = originalPeak + 1; }, TypeError);
+  const repeat = lab.cachedSafetyBrief(fixture, fixture.observations, { hours: 12, schedule: 'adaptive' });
+  assert.equal(repeat, result);
+  assert.equal(repeat.brief.schedules[0].peakApparentF, originalPeak);
+});
+
 test('REGRESSION: cachedSafetyBrief does not reuse a brief across changed observations', () => {
   const fixture = { ...fixtures.summer };
   const original = fixtures.summer.observations.map((obs) => ({ ...obs }));
