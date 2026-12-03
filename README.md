@@ -150,8 +150,9 @@ Deploy the folder as-is to any static host (GitHub Pages included); there is no 
 Open `index.html` locally and it works offline too.
 
 Tests use the Node.js built in test runner (Node 18 or newer), with zero dependencies and zero
-network access for application logic. Media hygiene checks require locally installed FFmpeg,
-ffprobe, and Tesseract tools:
+network access for application logic. Media metadata and rendered-frame hygiene checks use
+locally installed FFmpeg, ffprobe, and Tesseract tools when present. Without those tools, the
+two media integration checks are reported as skipped and every other test still runs:
 
 ```
 npm test            # node --test tests/*.test.js
@@ -160,9 +161,11 @@ npm run verify      # syntax checks followed by the full test suite
 node --test tests/*.test.js  # same suite without npm
 ```
 
-Reproduced on Node v26.8.1: **401 tests, 401 pass, 0 fail, 0 skipped**. The hygiene suite scans all
-source, tests, documentation, support files, media metadata, and rendered demo samples. Syntax
-checks cover all 23 JavaScript files.
+The suite contains **402 tests**. In a complete media toolchain the expected result is
+**402 tests, 402 pass, 0 fail, 0 skipped**. On a minimal runner without FFmpeg, ffprobe, and
+Tesseract, the same 402 tests produce 400 pass, 0 fail, and 2 skipped. The hygiene suite
+always scans source, tests, documentation, and support files. When the media tools are present,
+it also scans media metadata and rendered demo samples. Syntax checks cover all 23 JavaScript files.
 
 | Test file | Tests | Focus |
 | --- | --- | --- |
@@ -176,7 +179,7 @@ checks cover all 23 JavaScript files.
 | `tests/dom-smoke.test.js` | 31 | Static markup, accessibility wiring, interactive runtime |
 | `tests/regressions.test.js` | 41 | Named regressions for every audited defect |
 | `tests/diagnostics.test.js` | 29 | Formula vectors and tamper detection on both verification systems |
-| `tests/hygiene.test.js` | 16 | Dashes, hype vocabulary, PII, docs accuracy, syntax checks |
+| `tests/hygiene.test.js` | 17 | Dashes, hype vocabulary, PII, docs accuracy, syntax checks |
 | `tests/hardening.test.js` | 35 | CSP contract, no inline styles, wind verbs, formula injection, storage resilience, adversarial regressions |
 | `tests/thermal-lab.test.js` | 155 | SHA-256 vectors, hash codec, comparator, envelopes, brief exports, lab DOM wiring |
 | `tests/batch5-security.test.js` | 1 | Batch 5 invisible-prefix CSV formula hardening |

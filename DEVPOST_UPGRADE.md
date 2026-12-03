@@ -143,8 +143,10 @@ local storage only, with no backend, account, or sync.
 ## Verification
 
 Commands run from the repository root on Node v26.8.1 with zero network access. The application has
-zero dependencies. Media hygiene checks use the locally installed FFmpeg, ffprobe, and Tesseract
-tools to inspect metadata and rendered samples without leaving extracted files behind.
+zero dependencies. Media hygiene checks use locally installed FFmpeg, ffprobe, and Tesseract
+tools when present to inspect metadata and rendered samples without leaving extracted files
+behind. Without those tools, the two media integration checks are explicit skips rather than
+module-load failures.
 
 ```
 npm run check       # node --check on every shipped and test JavaScript file: all pass
@@ -153,9 +155,11 @@ node --test tests/*.test.js  # same suite without npm
 npm run verify      # syntax checks followed by the full suite
 ```
 
-**Reproduced result: 401 tests, 401 pass, 0 fail, 0 skipped, 0 cancelled.** The hygiene suite scans
-source, tests, support files, documentation, media metadata, and rendered demo samples. It also
-runs `node --check` on all 23 JavaScript files.
+**Expected result in a complete media toolchain: 402 tests, 402 pass, 0 fail, 0 skipped,
+0 cancelled.** On a minimal runner without the media tools, the same 402 tests produce 400 pass,
+0 fail, 2 skipped, and 0 cancelled. The hygiene suite always scans source, tests, support
+files, and documentation. When the media tools are present, it also scans media metadata and
+rendered demo samples. It also runs `node --check` on all 23 JavaScript files.
 
 Exact per file counts:
 
@@ -171,12 +175,12 @@ Exact per file counts:
 | `tests/dom-smoke.test.js` | 31 |
 | `tests/regressions.test.js` | 41 |
 | `tests/diagnostics.test.js` | 29 |
-| `tests/hygiene.test.js` | 16 |
+| `tests/hygiene.test.js` | 17 |
 | `tests/hardening.test.js` | 35 |
 | `tests/thermal-lab.test.js` | 155 |
 | `tests/batch5-security.test.js`| 1 |
 | `tests/static-integrity.test.js` | 5 |
-| **Total** | **400** |
+| **Total** | **402** |
 
 Exact reproduced values asserted by the tests:
 

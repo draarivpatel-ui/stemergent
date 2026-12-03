@@ -8,11 +8,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const {
   vocabularyTerms, vocabularyPattern, containsPrivateText,
-  dashCharacters, dashEntities, dashPattern, dashEntityPattern, listRepositoryFiles
+  dashCharacters, dashEntities, dashPattern, dashEntityPattern, listRepositoryFiles,
+  mediaToolAvailability
 } = require('./support/repository-hygiene.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -21,20 +23,28 @@ const MEDIA_FILES = FILES.filter((file) => /\.(mp4|mov|m4v|webm|mkv|mp3|aac|m4a|
 const BINARY_PATTERN = /\.(mp4|mov|m4v|webm|mkv|mp3|aac|m4a|wav|ogg|flac|png|jpe?g|webp|gif|ico|pdf|docx|xlsx|pptx|woff2?|ttf|otf)$/i;
 const TEXT_FILES = FILES.filter((file) => !BINARY_PATTERN.test(file));
 const TEST_FILES = TEXT_FILES.filter((file) => /\.test\.js$/.test(file));
-const MEDIA = MEDIA_FILES.map((file) => {
-  const probe = JSON.parse(execFileSync('ffprobe', [
-    '-v', 'error', '-show_entries', 'format=duration:format_tags:stream_tags:chapter_tags',
-    '-of', 'json', path.join(ROOT, file)
-  ], { encoding: 'utf8' }));
-  const tags = [probe.format?.tags || {}]
-    .concat((probe.streams || []).map((stream) => stream.tags || {}))
-    .concat((probe.chapters || []).map((chapter) => chapter.tags || {}));
-  return { file, probe, tags };
-});
+const MEDIA_TOOLS = mediaToolAvailability();
+function probeMediaFile(file) {
+  if (!MEDIA_TOOLS.ffprobe) return { file, probe: null, tags: [], probeError: null };
+  try {
+    const probe = JSON.parse(execFileSync('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration:format_tags:stream_tags:chapter_tags',
+      '-of', 'json', path.join(ROOT, file)
+    ], { encoding: 'utf8', timeout: 10000 }));
+    const tags = [probe.format?.tags || {}]
+      .concat((probe.streams || []).map((stream) => stream.tags || {}))
+      .concat((probe.chapters || []).map((chapter) => chapter.tags || {}));
+    return { file, probe, tags, probeError: null };
+  } catch (error) {
+    return { file, probe: null, tags: [], probeError: error };
+  }
+}
+const MEDIA = MEDIA_FILES.map(probeMediaFile);
 const ENTRIES = TEXT_FILES.map((file) => ({
   file, text: fs.readFileSync(path.join(ROOT, file), 'utf8')
 })).concat(MEDIA.map((media) => ({
-  file: media.file + ' metadata', text: JSON.stringify(media.tags)
+  file: media.file + ' metadata',
+  text: media.probe ? JSON.stringify(media.tags) : 'media metadata not decoded in this environment'
 })));
 
 function assertCleanVocabulary(text, label) {
@@ -142,10 +152,15 @@ test('hygiene: encoded contacts and optional external synthetic-name denylists a
   assert.equal(containsPrivateText(name), false, 'no synthetic name is hardcoded into the scanner');
 });
 
-test('hygiene: every media file has scanned container, stream, and chapter metadata without custom author tags', () => {
+test('hygiene: every media file has scanned container, stream, and chapter metadata without custom author tags', (t) => {
+  if (!MEDIA_TOOLS.ffprobe) {
+    t.skip('ffprobe is not installed');
+    return;
+  }
   assert.ok(MEDIA.some((media) => media.file === 'video/demo.mp4'));
   const standardTags = new Set(['major_brand', 'minor_version', 'compatible_brands', 'encoder', 'language', 'handler_name', 'vendor_id']);
   for (const media of MEDIA) {
+    assert.equal(media.probeError, null, media.file + ' could not be probed');
     assert.ok(media.probe.format);
     assert.ok(Array.isArray(media.probe.streams));
     for (const tags of media.tags) {
@@ -155,8 +170,35 @@ test('hygiene: every media file has scanned container, stream, and chapter metad
   }
 });
 
-test('hygiene: rendered demo sample and end frames contain no private identity or prohibited vocabulary', () => {
+test('hygiene: missing media tools never block hygiene module loading', () => {
+  const emptyPath = fs.mkdtempSync(path.join(os.tmpdir(), 'stemergent-empty-path-'));
+  try {
+    const script = [
+      "const h=require('./tests/support/repository-hygiene.js');",
+      "const a=h.mediaToolAvailability();",
+      "if (a.ffprobe || a.ffmpeg || a.tesseract) throw new Error('unexpected media tool');",
+      "if (!h.listRepositoryFiles(process.cwd()).includes('tests/hygiene.test.js')) throw new Error('scan incomplete');",
+      "console.log('media tool fallback ok');"
+    ].join(' ');
+    const result = spawnSync(process.execPath, ['-e', script], {
+      cwd: ROOT,
+      env: Object.assign({}, process.env, { PATH: emptyPath }),
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /media tool fallback ok/);
+  } finally {
+    fs.rmSync(emptyPath, { recursive: true, force: true });
+  }
+});
+
+test('hygiene: rendered demo sample and end frames contain no private identity or prohibited vocabulary', (t) => {
   const media = MEDIA.find((item) => item.file === 'video/demo.mp4');
+  if (!(MEDIA_TOOLS.ffprobe && MEDIA_TOOLS.ffmpeg && MEDIA_TOOLS.tesseract)) {
+    t.skip('FFmpeg, ffprobe, and Tesseract are required for rendered media inspection');
+    return;
+  }
+  assert.equal(media.probeError, null, media.file + ' could not be probed');
   const duration = Number(media.probe.format.duration);
   assert.ok(Number.isFinite(duration) && duration > 60);
   for (const seconds of [0, 30, 60, Math.max(0, duration - 0.04)]) {

@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const decode = (points) => String.fromCodePoint(...points);
 const vocabularyTerms = [
   [97, 114, 116, 105, 102, 105, 99, 105, 97, 108, 32, 105, 110, 116, 101, 108, 108, 105, 103, 101, 110, 99, 101],
@@ -104,6 +105,19 @@ function textForms(bytes) {
   return forms;
 }
 
+function commandAvailable(command, env = process.env) {
+  const result = spawnSync(command, ['-version'], { stdio: 'ignore', env });
+  return !result.error && result.status === 0;
+}
+
+function mediaToolAvailability(env = process.env) {
+  return {
+    ffprobe: commandAvailable('ffprobe', env),
+    ffmpeg: commandAvailable('ffmpeg', env),
+    tesseract: commandAvailable('tesseract', env)
+  };
+}
+
 function listRepositoryFiles(root) {
   const files = [];
   function walk(relative) {
@@ -120,5 +134,6 @@ function listRepositoryFiles(root) {
 
 module.exports = {
   vocabularyTerms, vocabularyPattern, containsPrivateText,
-  dashCharacters, dashEntities, dashPattern, dashEntityPattern, listRepositoryFiles
+  dashCharacters, dashEntities, dashPattern, dashEntityPattern, listRepositoryFiles,
+  commandAvailable, mediaToolAvailability
 };
