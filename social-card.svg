@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">STEMergent preview card</title>
+  <desc id="desc">A dark instrument panel style card for the offline forecast and heat policy planner.</desc>
+  <rect width="1200" height="630" fill="#0d1621"/>
+  <path d="M80 150h1040M80 300h1040M80 450h1040" stroke="#294355" stroke-width="2"/>
+  <path d="M120 520c130-95 220-42 330-118 116-80 194-18 306-96 92-64 176-34 300-122" fill="none" stroke="#4fd1c5" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="965" cy="165" r="82" fill="#f2b134"/>
+  <circle cx="965" cy="165" r="105" fill="none" stroke="#f2b134" stroke-width="4" opacity="0.35"/>
+  <text x="80" y="175" fill="#f4f7f9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="82" font-weight="700">STEMergent</text>
+  <text x="84" y="260" fill="#b8c7d3" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34">Offline forecast engine and heat policy planner</text>
+  <text x="84" y="560" fill="#4fd1c5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="28">Synthetic fixtures | zero network | verified exports</text>
+</svg>

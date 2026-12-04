@@ -5,6 +5,10 @@ around dangerous heat and cold. It is a static page that runs entirely in the br
 every value locally from fixed formulas, and ships with labeled synthetic fixtures. No network
 access, no keys, no dependencies, no build step.
 
+- **Live demo:** [https://aariv.xyz/stemergent/](https://aariv.xyz/stemergent/)
+- **Demo video:** [video/demo.mp4](video/demo.mp4)
+- **Devpost copy:** [DEVPOST_SUBMISSION.md](DEVPOST_SUBMISSION.md)
+
 ## What it does
 
 The page has four modules, switched by keyboard navigable tabs.
@@ -124,6 +128,13 @@ rather than from the inputs.
 - Verification checks recompute values from published fields. They prove internal consistency,
   not agreement with an external observation network.
 
+## Assistance disclosure
+
+A coding and writing assistant based on a language model helped draft the software, tests, documentation,
+and demo materials. The entrant reviewed and verified the result. The application itself uses
+no model and no network service at runtime: every forecast, tier decision, digest, and export
+is deterministic local JavaScript.
+
 ## Where a live feed would plug in
 
 The engine consumes a plain array of hourly observations shaped like this (see
@@ -206,6 +217,7 @@ data/fixtures.js            Labeled synthetic fixtures
 tests/support/fake-dom.js   Small DOM double for interactive wiring tests
 tests/                      node:test suite, 15 test files
 DEVPOST_UPGRADE.md          Project writeup with reproduced verification values
+DEVPOST_SUBMISSION.md       Devpost-ready copy and 60 second judge script
 DEPARTMENT.md               Department module boundary document
 NOTES.md                    Build notes and honest caveats
 ```
