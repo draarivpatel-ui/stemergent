@@ -9,6 +9,8 @@
 
 ## 60-second Judge Demo Script
 
+**Fast path: click `Run 30s Judge Demo` above the forecast controls.** The button selects the Synthetic Summer Heat Wave, recomputes the real 12 hour forecast, verifies the published NWS heat index worked example, builds the audited safety brief, verifies its SHA-256 digest, and proves that an altered copy is caught. The live proof card above the fold shows the summer peak, the 13 of 13 forecast checks, the tamper result, and the digest prefix before the walkthrough begins.
+
 **0:00 to 0:08 - Open the live demo.** The Forecast Engine opens on the Synthetic Summer Heat Wave fixture with a 12 hour window. Point to the provenance plate: data source is a synthetic fixture and network calls are zero.
 
 **0:08 to 0:20 - Show the verified forecast.** The summer outlook is already computed. Point out peak temperature 100.4 F, peak heat index 114 F, the temperature ribbon, the hourly table, and the written discussion. Scroll to Analytical Verification and call out 13 of 13 passing checks.

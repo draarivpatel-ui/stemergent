@@ -442,8 +442,102 @@
     });
     $('forecast-hours').addEventListener('change', runForecast);
     $('run-forecast').addEventListener('click', runForecast);
+    $('judge-demo').addEventListener('click', runJudgeDemo);
     syncWindowControls();
     renderForecast();
+  }
+
+  /* ---------------------------------------------------------------------
+     Judge demo proof card
+     --------------------------------------------------------------------- */
+
+  function buildJudgeProof(forecast) {
+    var hours = forecast && Array.isArray(forecast.hours) ? forecast.hours : [];
+    var peak = hours.length
+      ? hours.reduce(function (a, b) { return b.temperatureF > a.temperatureF ? b : a; }, hours[0])
+      : null;
+    var peakHi = forecastPeakHeatIndex(hours);
+    var nwsValue = engine.heatIndex(96, 65);
+    var diagnostics = forecast && forecast.diagnostics ? forecast.diagnostics : null;
+    var digest = '';
+    var digestVerified = false;
+    var tamperCaught = false;
+
+    if (lab) {
+      var briefResult = lab.buildSafetyBrief(fixtures.summer, fixtures.summer.observations, {
+        hours: 12,
+        schedule: 'adaptive'
+      });
+      if (briefResult.ok) {
+        digest = briefResult.brief.digest;
+        var intact = lab.verifySafetyBrief(briefResult.brief);
+        var tampered = lab.tamperSafetyBrief(briefResult.brief);
+        digestVerified = !!(intact && intact.ok);
+        tamperCaught = !!(tampered && lab.verifySafetyBrief(tampered).ok === false);
+      }
+    }
+
+    var digestPassed = digestVerified && tamperCaught;
+    var passed = !!(peak && peakHi !== null && nwsValue === 121
+      && diagnostics && diagnostics.allPassed && digestPassed);
+
+    return {
+      passed: passed,
+      peakText: peak
+        ? peak.temperatureF.toFixed(1) + ' F air, '
+          + (peakHi === null ? 'heat index not defined' : Math.round(peakHi) + ' F heat index')
+        : 'No summer peak computed',
+      nwsText: '96 F at 65 percent recomputes to ' + nwsValue + ' F',
+      nwsPassed: nwsValue === 121,
+      diagnosticsText: diagnostics
+        ? diagnostics.passCount + ' / ' + diagnostics.checkCount + ' passed'
+        : 'No diagnostics computed',
+      diagnosticsPassed: !!(diagnostics && diagnostics.allPassed),
+      tamperText: lab
+        ? (digestPassed ? 'intact verified, altered copy caught' : 'digest proof did not pass')
+        : 'safety lab unavailable',
+      digestPassed: digestPassed,
+      digestText: digest ? digest.slice(0, 20) + '...' : 'Unavailable'
+    };
+  }
+
+  function renderJudgeProof(proof) {
+    var status = $('judge-proof-status');
+    status.textContent = proof.passed ? 'Proof passed' : 'Proof incomplete';
+    status.className = 'check-badge ' + (proof.passed ? 'pass' : 'fail');
+    $('judge-proof-empty').hidden = true;
+    $('judge-proof-grid').hidden = false;
+    $('judge-peak').textContent = proof.peakText;
+    $('judge-nws').textContent = proof.nwsText + (proof.nwsPassed ? '' : ' (expected 121 F)');
+    $('judge-diagnostics').textContent = proof.diagnosticsText;
+    $('judge-tamper').textContent = proof.tamperText;
+    $('judge-digest').textContent = proof.digestText;
+  }
+
+  function resetJudgeProof() {
+    var status = $('judge-proof-status');
+    status.textContent = 'Waiting';
+    status.className = 'check-badge';
+    $('judge-proof-empty').hidden = false;
+    $('judge-proof-grid').hidden = true;
+  }
+
+  function runJudgeDemo() {
+    state.fixtureKey = 'summer';
+    state.forecastHours = 12;
+    saveState();
+    syncWindowControls();
+    renderForecast();
+    if (lab) {
+      renderLab();
+      writeLabHash();
+    }
+    activateTab('forecast');
+    var proof = buildJudgeProof(state.forecast);
+    renderJudgeProof(proof);
+    announce(proof.passed
+      ? 'Judge demo proof passed. Summer forecast, heat index check, and tamper check verified.'
+      : 'Judge demo proof incomplete. Inspect the proof card for the failing step.');
   }
 
   /* ---------------------------------------------------------------------
@@ -684,6 +778,7 @@
       refreshDepartmentSelects();
       $('feedback-empty').hidden = false;
       $('feedback-body').hidden = true;
+      resetJudgeProof();
       announce('Stored data cleared.');
     });
   }

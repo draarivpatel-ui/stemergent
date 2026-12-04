@@ -256,6 +256,125 @@ body {
   box-shadow: var(--shadow-soft);
 }
 
+/* --------------------------------------------------------------------------
+   Judge demo proof strip
+   -------------------------------------------------------------------------- */
+
+.judge-demo {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.9fr) minmax(160px, auto) minmax(340px, 1.1fr);
+  gap: 18px;
+  align-items: stretch;
+  padding: 18px 20px;
+  border-color: var(--teal);
+  background:
+    linear-gradient(135deg, rgba(79, 209, 197, 0.09), rgba(242, 177, 52, 0.04)),
+    var(--card);
+}
+
+.judge-copy {
+  min-width: 0;
+}
+
+.judge-kicker {
+  margin: 0 0 5px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--teal);
+}
+
+.judge-title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.42;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.judge-action {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.judge-action .btn {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.judge-note {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--ink-faint);
+}
+
+.judge-proof {
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface-deep);
+}
+
+.judge-proof-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.judge-proof-label,
+.judge-proof-item dt {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
+
+.judge-empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.judge-proof-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 12px;
+  margin: 0;
+}
+
+.judge-proof-item {
+  min-width: 0;
+}
+
+.judge-proof-item dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.judge-proof-wide {
+  grid-column: 1 / -1;
+}
+
+.judge-proof-wide code {
+  color: var(--teal);
+}
+
 .fixture-picker fieldset {
   border: none;
   margin: 0;
@@ -1283,6 +1402,18 @@ td.none {
    -------------------------------------------------------------------------- */
 
 @media (max-width: 900px) {
+  .judge-demo {
+    grid-template-columns: 1fr;
+  }
+
+  .judge-action {
+    align-items: flex-start;
+  }
+
+  .judge-action .btn {
+    width: auto;
+  }
+
   .stat-grid {
     grid-template-columns: 1fr 1fr;
   }

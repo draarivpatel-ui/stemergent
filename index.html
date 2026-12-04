@@ -66,6 +66,46 @@
         </div>
       </div>
 
+      <section class="judge-demo card section-card" aria-labelledby="judge-demo-title">
+        <div class="judge-copy">
+          <p class="judge-kicker">Judge proof</p>
+          <h2 id="judge-demo-title" class="judge-title">Outdoor heat decisions fail when the forecast, formula check, and export proof cannot be inspected in one pass.</h2>
+        </div>
+        <div class="judge-action">
+          <button class="btn" id="judge-demo" type="button">Run 30s Judge Demo</button>
+          <p class="judge-note">Synthetic summer input. Real engine. Zero network.</p>
+        </div>
+        <div class="judge-proof" id="judge-proof" aria-live="polite">
+          <div class="judge-proof-head">
+            <span class="judge-proof-label">Live proof verdict</span>
+            <span class="check-badge" id="judge-proof-status">Waiting</span>
+          </div>
+          <p class="judge-empty" id="judge-proof-empty">The measured forecast, heat index check, and digest result appear here.</p>
+          <dl class="judge-proof-grid" id="judge-proof-grid" hidden>
+            <div class="judge-proof-item">
+              <dt>Summer peak</dt>
+              <dd id="judge-peak">-</dd>
+            </div>
+            <div class="judge-proof-item">
+              <dt>NWS heat index</dt>
+              <dd id="judge-nws">-</dd>
+            </div>
+            <div class="judge-proof-item">
+              <dt>Forecast checks</dt>
+              <dd id="judge-diagnostics">-</dd>
+            </div>
+            <div class="judge-proof-item">
+              <dt>SHA-256 tamper check</dt>
+              <dd id="judge-tamper">-</dd>
+            </div>
+            <div class="judge-proof-item judge-proof-wide">
+              <dt>Digest</dt>
+              <dd><code id="judge-digest">-</code></dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
       <form class="fixture-picker card" id="fixture-form" aria-label="Fixture selection">
         <fieldset>
           <legend>Choose a Synthetic Fixture</legend>
